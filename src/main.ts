@@ -15,6 +15,15 @@ const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as 
 const query = new URLSearchParams(location.search);
 const demoName = (DEMOS as readonly string[]).includes(query.get("year") ?? "") ? (query.get("year") as Demo) : "steady";
 const touch = matchMedia("(pointer: coarse)").matches || (import.meta.env.DEV && location.search.includes("touch"));
+
+// Analytics only on the real site: both values come from the deploy's environment, so local runs and forks send nothing.
+const tracker = { url: import.meta.env.VITE_UMAMI_SCRIPT_URL as string | undefined, id: import.meta.env.VITE_UMAMI_WEBSITE_ID as string | undefined };
+if (import.meta.env.PROD && tracker.url && tracker.id) {
+  const tag = Object.assign(document.createElement("script"), { src: tracker.url, defer: true });
+  tag.dataset.websiteId = tracker.id;
+  document.head.append(tag);
+}
+const track = (event: string) => (window as { umami?: { track(e: string): void } }).umami?.track(event);
 const sound = new Sound();
 
 if (import.meta.env.DEV) window.addEventListener("unhandledrejection", (e) => { document.querySelector(".line")!.textContent = String(e.reason?.stack ?? e.reason).slice(0, 700); });
@@ -122,6 +131,7 @@ async function ask(event: Event) {
 
 function start() {
   sound.start(); sound.hush();
+  track("jump");
   const first = screen === "scene";
   diver = jump(); before = { ...diver };
   path = []; passed = new Set();
@@ -141,6 +151,7 @@ let shown = { title: "", stats: [] as [number, string][] };
 
 /** Your fall as a picture: into the phone's share sheet, or saved where there is none. */
 async function share() {
+  track("share");
   const label = $("share").querySelector("span")!;
   const card = drawCard(world.still(), { ...shown, year, path, end: diver.state === "hit" ? "hit" : "safe", by: diver.by?.day, who, site: location.host });
   const blob = await new Promise<Blob | null>((done) => card.toBlob(done, "image/png"));
@@ -303,7 +314,7 @@ function step() {
   if (diver.stolen !== stolen) { shout = "Got their spare!"; closeUntil = diver.time + 1.1; robbed = true; sound.zip(); buzz([25, 40, 25]); }
   if (diver.spares < spares && diver.broken !== broken) { shout = "Spare chute saved you!"; closeUntil = diver.time + 1.3; sound.thud(); sound.snap(); buzz([70, 40, 40]); world.jolt(before.x - diver.x || 1, before.z - diver.z, 1.8); }
   if (path.length === 0 || diver.depth - path[path.length - 1].depth > 9) path.push({ x: diver.x, depth: diver.depth });
-  if (diver.state === "hit") { path.push({ x: diver.x, depth: diver.depth }); sound.thud(); buzz(160); slowdown = 0.16; }
+  if (diver.state === "hit") { track("hit"); path.push({ x: diver.x, depth: diver.depth }); sound.thud(); buzz(160); slowdown = 0.16; }
   if (diver.state === "safe") { entry = diver.speed; opened = diver.depth; sound.snap(); buzz(60); }
 }
 
@@ -364,7 +375,7 @@ function frame(now: number) {
     diver.x *= Math.exp(-dt * 1.2); diver.z *= Math.exp(-dt * 1.2);
     diver.vx *= Math.exp(-dt * 3); diver.vz *= Math.exp(-dt * 3);
     before = { ...diver };
-    if (after >= TOUCH && screen === "fall") { sound.land(); buzz([110, 50, 30]); finish(); }
+    if (after >= TOUCH && screen === "fall") { sound.land(); buzz([110, 50, 30]); track("landed"); finish(); }
   }
   const t = screen === "fall" && diver.state === "falling" ? spare / STEP : 1;
   const view: Diver = { ...diver, x: mix(before.x, diver.x, t), z: mix(before.z, diver.z, t), depth: mix(before.depth, diver.depth, t), time: mix(before.time, diver.time, t) };
