@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#fdfdfa" />
+    <title>Git Fall</title>
+    <meta name="description" content="Survive your commits." />
+    <link rel="preload" href="/fonts/display.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="/fonts/text.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body data-screen="title">
+    <canvas id="sky" aria-hidden="true"></canvas>
+    <main>
+      <section id="title">
+        <h1 aria-label="Git Fall">
+          <span class="word" aria-hidden="true"><i>G</i><i>i</i><i>t</i></span>
+          <span class="word" aria-hidden="true"><i>F</i><i>a</i><i>l</i><i class="drop"><svg viewBox="0 0 100 92"><path fill="#6cba5e" d="M2 46C4 18 24 2 50 2s46 16 48 44c-5-6-13-6-19 0-5-6-14-6-19 0-5-6-15-6-20 0-5-6-14-6-19 0-6-6-14-6-19 0Z"/><path fill="#135a3e" d="M50 2c-9 8-10 26-10 44-5-6-14-6-19 0C22 24 33 6 50 2Zm0 0c9 8 10 26 10 44 5-6 14-6 19 0C78 24 67 6 50 2Z"/><path fill="none" stroke="currentColor" stroke-width="2.4" d="M2 46 34 91M21 46l13 45M40 46l-6 45M60 46 34 91M79 46 34 91M98 46 34 91"/></svg>l</i></span>
+        </h1>
+        <p class="line">Survive your commits.</p>
+        <form id="who" action="#" novalidate>
+          <label for="name" aria-hidden="true">@</label>
+          <input id="name" name="user" aria-label="GitHub username" placeholder="GitHub username" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="60" />
+          <button id="go" type="submit" disabled>Jump <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3v13M4.5 10.5 10 16l5.5-5.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+        </form>
+        <p id="note" role="status"></p>
+        <button id="demo" type="button" disabled>Try a made-up year</button>
+        <a class="credit" href="https://samuelyahaya.com" target="_blank" rel="noopener">Built by <span>Samuel Urah Yahaya</span></a>
+      </section>
+      <section id="scene"><button id="skip" type="button">Skip</button></section>
+      <section id="hud">
+        <div id="dial"></div>
+        <p id="spares" role="img" aria-label="No spare chutes"></p>
+        <p id="hint" role="status"></p>
+        <p id="close" role="status"></p>
+      </section>
+      <section id="end">
+        <h2 id="result" tabindex="-1"></h2>
+        <p id="detail"></p>
+        <ul id="stats"></ul>
+        <div id="moves">
+          <button id="share" type="button"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.600" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V3.500M7.500 8 12 3.500 16.500 8M5 13v6.500h14V13"/></svg><span>Share</span></button>
+          <button id="other" type="button">New username</button>
+          <button id="again" type="button">Jump again</button>
+        </div>
+      </section>
+      <section id="paused">
+        <h2>Paused</h2>
+        <button id="resume" type="button">Keep falling</button>
+      </section>
+      <canvas id="graph" role="img" aria-label="A year of contributions with your fall drawn over it"></canvas>
+      <button id="stop" type="button" aria-label="Pause"><svg viewBox="0 0 24 24" aria-hidden="true" fill="currentColor"><rect x="5.500" y="4.500" width="4.500" height="15" rx="1.200"/><rect x="14" y="4.500" width="4.500" height="15" rx="1.200"/></svg></button>
+    <div id="thumb" aria-hidden="true"><i></i></div>
+    <button id="mute" type="button" aria-label="Sound" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path fill="currentColor" d="M4 9.500v5h3.500L12 18.500v-13L7.500 9.500Z"/><path class="on" d="M15.500 9a4 4 0 0 1 0 6M18.300 6.500a8 8 0 0 1 0 11"/><path class="off" d="m16 9.500 5 5m0-5-5 5"/></svg></button>
+      <noscript>Git Fall needs JavaScript.</noscript>
+    </main>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

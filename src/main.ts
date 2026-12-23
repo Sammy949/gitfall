@@ -1,0 +1,459 @@
+import { CHUTE, type Block, type Controls, type Diver, type Course, STEP, aheadBy, blockAt, buildCourse, fall, jump, stormAt, weekAt } from "./fall";
+import type { Calendar } from "../server/calendar";
+import { findRoute, follow, placeOthers, stopsFor } from "./fair";
+import { drawGraph } from "./graph";
+import { Sound } from "./sound";
+import { Dial } from "./dial";
+import { drawCard } from "./card";
+import { descend, TOUCH } from "./landing";
+import { loadModels } from "./models";
+import { World } from "./world";
+import { HOLD, LEAP } from "./intro";
+import { DEMOS, type Demo, type Year, buildYear, demoYear } from "./year";
+
+const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+const query = new URLSearchParams(location.search);
+const demoName = (DEMOS as readonly string[]).includes(query.get("year") ?? "") ? (query.get("year") as Demo) : "steady";
+const touch = matchMedia("(pointer: coarse)").matches || (import.meta.env.DEV && location.search.includes("touch"));
+const sound = new Sound();
+
+if (import.meta.env.DEV) window.addEventListener("unhandledrejection", (e) => { document.querySelector(".line")!.textContent = String(e.reason?.stack ?? e.reason).slice(0, 700); });
+// ?still keeps the page "loading" until the scene has drawn, so a headless screenshot waits for it.
+if (import.meta.env.DEV && query.has("still")) document.body.append(Object.assign(new Image(), { src: "/__wait" + location.search, hidden: true }));
+// The page works while the art downloads: a press on either button is kept and answered as soon as it can be.
+const early = new AbortController();
+let pressed: HTMLElement | undefined;
+const keep = (e: Event) => {
+  e.preventDefault();
+  if (e.type === "submit" && !$<HTMLInputElement>("name").value.trim()) { $("note").textContent = "Type a GitHub username first."; return; }
+  pressed = e.currentTarget as HTMLElement;
+  $("who").classList.add("busy"); $("note").textContent = "Warming up the plane...";
+};
+$("who").addEventListener("submit", keep, early);
+$("demo").addEventListener("click", keep, early);
+$<HTMLButtonElement>("go").disabled = $<HTMLButtonElement>("demo").disabled = false;
+await Promise.all([loadModels(), document.fonts.load("20px GitFall"), document.fonts.load("20px Text")]).catch((error) => {
+  early.abort(); $("who").classList.remove("busy");
+  $<HTMLButtonElement>("go").disabled = $<HTMLButtonElement>("demo").disabled = true;
+  $("note").textContent = "Couldn't load the game. Check your connection and reload.";
+  throw error;
+});
+let world: World;
+try {
+  world = new World($<HTMLCanvasElement>("sky"));
+} catch (error) {
+  document.querySelector(".line")!.textContent = "Git Fall needs WebGL 2. Turn on hardware acceleration or try another browser.";
+  $("who").remove(); $("demo").remove();
+  throw error;
+}
+// Built once now, so nothing hitches when the real year arrives.
+let course: Course = buildCourse(demoYear(demoName));
+let year: Year = course.year;
+world.setCourse(course);
+
+type Screen = "title" | "scene" | "fall" | "end" | "paused";
+let screen: Screen = "title";
+let diver: Diver = jump();
+let before = { ...diver };
+let path: { x: number; depth: number }[] = [];
+let spare = 0, stage = 0, canopy = 0, tumble = 0, after = 0, closeUntil = 0;
+let passed = new Set<Block>();
+let slowdown = 1;
+let stretch = 0, calmUntil = 0; // slow motion left after a near miss, and when the next one may come
+let entry = 62, opened = 0; // speed and depth when the chute opened
+let scene = 0; // seconds into the plane scene
+let ready = false; // the year is measured and built
+
+function show(next: Screen) { screen = next; document.body.dataset.screen = next; }
+
+const worker = new Worker(new URL("./tune.worker.ts", import.meta.url), { type: "module" });
+worker.onmessage = (e: MessageEvent<Course>) => {
+  course = e.data;
+  year = course.year;
+  world.setCourse(course);
+  ready = true;
+};
+worker.onerror = () => { ready = true; }; // worst case: the blocks keep their plain sizes
+
+/** Send the plane. The year is measured while it flies in. */
+function board(next: Year, name: string, login = "") {
+  sound.start();
+  who = login;
+  ready = false;
+  course = buildCourse(next);
+  year = next;
+  if (import.meta.env.DEV && query.has("quick")) ready = true; // filming: keep the plain sizes
+  else worker.postMessage(next);
+  world.plane.name(name);
+  scene = -0.45; // the letters let go first
+  skipping = false;
+  const page = $("title");
+  if (screen === "title") { page.classList.add("leaving"); page.inert = true; if (frozen === undefined) setTimeout(() => page.classList.remove("leaving"), 1300); }
+  show("scene");
+  $("skip").focus({ preventScroll: true });
+}
+let skipping = false;
+let who = ""; // the GitHub login being played, empty for a made-up year
+let asking = 0;
+async function ask(event: Event) {
+  event.preventDefault();
+  const input = $<HTMLInputElement>("name"), button = $<HTMLButtonElement>("go");
+  const login = input.value.trim().replace(/^@/, "").replace(/^(https?:\/\/)?(www\.)?github\.com\//i, "").split("/")[0];
+  const note = (text: string) => { $("note").textContent = text; };
+  if (!login) { note("Type a GitHub username first."); return input.focus(); }
+  const turn = ++asking;
+  button.disabled = true;
+  $("who").classList.add("busy");
+  note("Getting your year...");
+  try {
+    const answer = await fetch(`/api/calendar?user=${encodeURIComponent(login)}`, { signal: AbortSignal.timeout(30_000) });
+    const body = (await answer.json()) as Calendar & { error?: string };
+    if (turn !== asking || screen !== "title") return;
+    if (!answer.ok) { note(body.error ?? "Couldn't reach GitHub. Try again."); return input.focus(); }
+    note("");
+    board(buildYear(body.counts, new Date(body.end)), body.login, body.login);
+  } catch {
+    if (turn === asking) note("Couldn't reach GitHub. Try again.");
+  } finally {
+    button.disabled = false;
+    $("who").classList.remove("busy");
+  }
+}
+
+function start() {
+  sound.start(); sound.hush();
+  const first = screen === "scene";
+  diver = jump(); before = { ...diver };
+  path = []; passed = new Set();
+  spare = canopy = tumble = after = closeUntil = 0;
+  slowdown = 1; stretch = calmUntil = 0;
+  stage = first ? 0 : 0.6; // the long look at the plane is for the first jump only
+  keys.clear(); stick = undefined; thumb();
+  world.cut();
+  show("fall");
+  (document.activeElement as HTMLElement | null)?.blur();
+}
+
+const longDate = (d: Date) => d.toLocaleDateString("en-GB", { day: "numeric", month: "long", timeZone: "UTC" });
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+
+let shown = { title: "", stats: [] as [number, string][] };
+
+/** Your fall as a picture: into the phone's share sheet, or saved where there is none. */
+async function share() {
+  const label = $("share").querySelector("span")!;
+  const card = drawCard(world.still(), { ...shown, year, path, end: diver.state === "hit" ? "hit" : "safe", by: diver.by?.day, who, site: location.host });
+  const blob = await new Promise<Blob | null>((done) => card.toBlob(done, "image/png"));
+  if (!blob) return;
+  const by = diver.by?.day;
+  const text = by ? `${longDate(by.date)} took me out in Git Fall.` : "I touched grass in Git Fall.";
+  const link = location.origin + (who ? `/?u=${encodeURIComponent(who)}` : "");
+  const file = new File([blob], `gitfall${who ? "-" + who : ""}.png`, { type: "image/png" });
+  try {
+    if (navigator.canShare?.({ files: [file] })) return void (await navigator.share({ files: [file], text: `${text} ${link}` }));
+  } catch (error) {
+    if ((error as Error).name === "AbortError") return; // closed the share sheet
+  }
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob); a.download = file.name; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  label.textContent = "Saved";
+  navigator.clipboard?.writeText(`${text} ${link}`).catch(() => {}); // the words too, for pasting under it
+}
+
+function finish() {
+  const by = diver.by?.day;
+  $("result").textContent = by ? `${longDate(by.date)} took you out` : "You touched grass";
+  $("detail").textContent = by ? `${plural(by.count, "commit")}, right in the face.` : "";
+  const dodged = by ? Math.max(0, passed.size - 1 - diver.broken.length) : course.blocks.length - diver.broken.length;
+  const stats: [number, string][] = [[dodged, "dodged"], [diver.stolen.length, diver.stolen.length === 1 ? "chute stolen" : "chutes stolen"], [diver.close, diver.close === 1 ? "close call" : "close calls"]];
+  $("stats").replaceChildren(...stats.filter(([n], i) => n || !i).map(([n, label], i) => {
+    const tile = document.createElement("li"), big = document.createElement("b");
+    tile.style.setProperty("--i", String(i));
+    big.textContent = String(n); tile.append(big, ` ${label}`);
+    return tile;
+  }));
+  $("end").classList.toggle("landed", !by);
+  shown = { title: $("result").textContent!, stats: stats.filter(([n], i) => n || !i) };
+  $("share").querySelector("span")!.textContent = "Share";
+  show("end");
+  $("result").focus({ preventScroll: true });
+}
+
+// Arrows or WASD, or drag anywhere.
+const keys = new Set<string>();
+/** One thumb. Drag it to steer any way; hold it still on one half of the screen to steer to that side. */
+let stick: { id: number; x: number; y: number; dx: number; dy: number; from: number; to: number; at: number; moved: boolean } | undefined;
+const HOLD_AFTER = 130; // ms of keeping still before a touch counts as holding a side
+const holdingSide = () => !!stick && !stick.moved && performance.now() - stick.at > HOLD_AFTER;
+let pilot: { x: number; z: number }[] | undefined;
+const held = (...codes: string[]) => (codes.some((c) => keys.has(c)) ? 1 : 0);
+function controls(): Controls {
+  if (pilot) return follow(diver, pilot);
+  const x = held("ArrowRight", "KeyD") - held("ArrowLeft", "KeyA");
+  const z = held("ArrowDown", "KeyS") - held("ArrowUp", "KeyW");
+  if (x || z || !stick) return { x, z };
+  if (holdingSide()) return { x: stick.from < innerWidth / 2 ? -1 : 1, z: 0 };
+  const ease = (v: number) => (Math.abs(v) < 5 ? 0 : v / 55);
+  return { x: ease(stick.dx), z: ease(stick.dy) };
+}
+window.addEventListener("keydown", (e) => {
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  if (e.repeat || screen === "title") return; // the username box gets every key
+  if (e.code.startsWith("Arrow")) e.preventDefault();
+  if (e.code === "KeyM") toggleSound();
+  else if (e.code === "KeyR" && (screen === "end" || screen === "fall")) start();
+  else if ((e.code === "Space" || e.code === "Enter") && screen === "end" && document.activeElement === $("result")) { e.preventDefault(); start(); }
+  else if (e.code === "Escape" || e.code === "KeyP") screen === "fall" ? pause() : screen === "paused" && resume();
+  else keys.add(e.code);
+});
+window.addEventListener("keyup", (e) => keys.delete(e.code));
+window.addEventListener("pointerdown", (e) => {
+  if (screen !== "fall" || stick || (e.target as Element).closest("button")) return;
+  stick = { id: e.pointerId, x: e.clientX, y: e.clientY, dx: 0, dy: 0, from: e.clientX, to: e.clientY, at: performance.now(), moved: false };
+  if (e.pointerType !== "mouse") thumb();
+});
+window.addEventListener("pointermove", (e) => {
+  if (stick?.id !== e.pointerId) return;
+  if (Math.hypot(e.clientX - stick.from, e.clientY - stick.to) > 10) stick.moved = true;
+  stick.dx = e.clientX - stick.x; stick.dy = e.clientY - stick.y;
+  // The centre trails your thumb, so changing direction is instant.
+  const far = Math.hypot(stick.dx, stick.dy);
+  if (far > 60) { stick.x += stick.dx * (1 - 60 / far); stick.y += stick.dy * (1 - 60 / far); }
+  if (e.pointerType !== "mouse") thumb();
+});
+for (const type of ["pointerup", "pointercancel"] as const)
+  window.addEventListener(type, (e) => { if (stick?.id === e.pointerId) { stick = undefined; thumb(); } });
+
+function pause() { show("paused"); keys.clear(); stick = undefined; thumb(); $("resume").focus(); }
+/** Shows where the thumb went down and how far it is pushing. */
+function thumb() {
+  const ring = $("thumb");
+  const show = !!stick && touch;
+  ring.classList.toggle("on", show);
+  ring.classList.toggle("ghost", !stick && touch && screen === "fall" && diver.state === "falling" && diver.time < 3.2);
+  if (!show || !stick) return;
+  const hold = holdingSide(), far = Math.max(1, Math.hypot(stick.dx, stick.dy) / 60);
+  ring.style.transform = `translate(${stick.x}px, ${stick.y}px)`;
+  const knob = ring.firstElementChild as HTMLElement;
+  knob.style.transform = hold ? `translate(${stick.from < innerWidth / 2 ? -44 : 44}px, 0)` : `translate(${stick.dx / far}px, ${stick.dy / far}px)`;
+}
+/** A knock in the hand, on phones that can. It follows the sound button. */
+function buzz(pattern: number | number[]) { if (touch && !sound.muted) navigator.vibrate?.(pattern); }
+function resume() { show("fall"); $("resume").blur(); }
+function toggleSound() { sound.mute(!sound.muted); $("mute").setAttribute("aria-pressed", String(!sound.muted)); }
+$("who").addEventListener("submit", ask);
+if (query.get("u")) $<HTMLInputElement>("name").value = query.get("u")!.slice(0, 39);
+$("demo").addEventListener("click", () => { asking++; $("note").textContent = ""; board(demoYear(demoName), "Git Fall"); });
+$("skip").addEventListener("click", () => { skipping = true; });
+$("other").addEventListener("click", () => { $("title").classList.remove("leaving"); $("title").inert = false; show("title"); $<HTMLInputElement>("name").select(); });
+$("again").addEventListener("click", start);
+$("share").addEventListener("click", share);
+$("stop").addEventListener("click", () => { if (screen === "fall" && diver.state === "falling") pause(); });
+$("resume").addEventListener("click", resume);
+$("mute").addEventListener("click", () => { toggleSound(); $("mute").blur(); });
+window.addEventListener("blur", () => keys.clear());
+document.addEventListener("visibilitychange", () => { if (document.hidden && screen === "fall") pause(); });
+early.abort();
+$("who").classList.remove("busy"); $("note").textContent = "";
+queueMicrotask(() => { // once the rest of this file has run
+  if (pressed?.id === "who") $<HTMLFormElement>("who").requestSubmit();
+  else pressed?.click();
+});
+
+const write = (id: string, text: string) => { const el = $(id); if (el.textContent !== text) el.textContent = text; };
+let shout = "", robbed = false, packs = "";
+const dial = new Dial($("dial"));
+let dialled: Year | undefined;
+const PACK = `<svg class="?" viewBox="0 0 34 40"><path class="strap" d="M9 7c0-6 16-6 16 0"/><rect x="3" y="6" width="28" height="31" rx="8"/><path class="flap" d="M3 21h28"/><path class="buckle" d="M12 16h10v10H12z"/></svg>`;
+function hud() {
+  if (dialled !== year) dial.set((dialled = year));
+  if (touch) thumb();
+  // Only explained until you have done it once.
+  const chance = !robbed && course.others.some((o) => { const ahead = aheadBy(o, diver.time); return ahead > 0 && ahead < 95; });
+  dial.turn((weekAt(diver.depth) + 0.5) / year.weeks);
+  write("hint", diver.time < 3.2 ? (touch ? "Drag, or hold a side" : "Steer with the arrow keys") : diver.time < 6 ? "Red means it will hit you" : chance ? "Catch them. Steal their spare chute." : "");
+  const slots = Math.max(diver.spares, course.others.length);
+  if (packs !== `${diver.spares}/${slots}`) {
+    packs = `${diver.spares}/${slots}`;
+    $("spares").innerHTML = Array.from({ length: slots }, (_, i) => PACK.replace("?", i < diver.spares ? "full" : "")).join("");
+    $("spares").setAttribute("aria-label", diver.spares ? plural(diver.spares, "spare chute") : "No spare chutes");
+  }
+  write("close", diver.time < closeUntil ? shout : "");
+  $("close").classList.toggle("on", diver.time < closeUntil && diver.state === "falling");
+}
+
+function step() {
+  before = { ...diver };
+  const { close, spares, stolen, broken } = diver;
+  fall(diver, controls(), course);
+  for (let w = Math.floor(weekAt(diver.depth)) - 1; w <= weekAt(diver.depth) + 1; w++) for (const b of course.weeks[w] ?? []) {
+    if (passed.has(b) || diver.depth < b.depth) continue;
+    passed.add(b);
+    const spot = blockAt(b, diver.time);
+    const gap = Math.hypot(spot.x - diver.x, spot.z - diver.z) - b.half;
+    sound.pass((spot.x - diver.x) / 14, Math.max(0, 0.9 - gap / 22));
+  }
+  if (diver.close > close) { shout = "Close!"; closeUntil = diver.time + 0.6; brush(); buzz(18); }
+  const depths = [before.depth, diver.depth].map((d) => weekAt(d) - course.storm);
+  if (course.storm >= 0 && depths[0] < -1.7 && depths[1] >= -1.7) {
+    shout = `Busiest week: ${plural(course.weeks[course.storm].reduce((n, b) => n + b.day.count, 0), "commit")}!`;
+    closeUntil = diver.time + 1.5; sound.thunder();
+  }
+  if (diver.stolen !== stolen) { shout = "Got their spare!"; closeUntil = diver.time + 1.1; robbed = true; sound.zip(); buzz([25, 40, 25]); }
+  if (diver.spares < spares && diver.broken !== broken) { shout = "Spare chute saved you!"; closeUntil = diver.time + 1.3; sound.thud(); sound.snap(); buzz([70, 40, 40]); world.jolt(before.x - diver.x || 1, before.z - diver.z, 1.8); }
+  if (path.length === 0 || diver.depth - path[path.length - 1].depth > 9) path.push({ x: diver.x, depth: diver.depth });
+  if (diver.state === "hit") { path.push({ x: diver.x, depth: diver.depth }); sound.thud(); buzz(160); slowdown = 0.16; }
+  if (diver.state === "safe") { entry = diver.speed; opened = diver.depth; sound.snap(); buzz(60); }
+}
+
+/** A block just missed you: it shoves you, and time stretches for a moment. */
+function brush() {
+  const week = Math.round(weekAt(diver.depth));
+  let from: { x: number; z: number } | undefined, least = Infinity;
+  for (let w = week - 1; w <= week + 1; w++) for (const b of course.weeks[w] ?? []) {
+    if (Math.abs(b.depth + b.tall * 2 - diver.depth) > 3) continue;
+    const at = blockAt(b, diver.time), gap = Math.max(Math.abs(at.x - diver.x), Math.abs(at.z - diver.z)) - b.half;
+    if (gap < least) { least = gap; from = at; }
+  }
+  if (from) world.jolt(diver.x - from.x, diver.z - from.z);
+  if (diver.time > calmUntil && !world.reduced) { stretch = 0.34; calmUntil = diver.time + 1.1; }
+}
+
+const mix = (a: number, b: number, t: number) => a + (b - a) * t;
+let holding = false;
+// ?freeze=0.3 holds the jump at one moment, page and sky together.
+const frozen = import.meta.env.DEV && query.has("freeze") ? Number(query.get("freeze")) : undefined;
+let last = performance.now();
+function frame(now: number) {
+  const dt = Math.max(0, Math.min(0.1, (now - last) / 1000)); // the first frame can be stamped before we started
+  last = now;
+  const moving = screen !== "paused";
+  if (screen === "scene" && frozen !== undefined) {
+    scene = frozen;
+    for (const a of document.getAnimations()) { a.pause(); a.currentTime = (frozen + 0.45) * 1000; }
+  } else if (screen === "scene") {
+    // Wait at the open door if the year is still being measured.
+    scene = ready ? (skipping ? Math.max(scene, 7.2) : scene) + dt : Math.min(HOLD, scene + dt);
+    if (scene >= LEAP) start();
+  }
+  if (holding) {
+    // A still, for looking at one moment.
+  } else if (screen === "fall" && diver.state === "falling") {
+    stage = Math.min(1, stage + dt / 1.7);
+    stretch = Math.max(0, stretch - dt);
+    spare += dt * (1 - 0.72 * Math.min(1, stretch / 0.2)); // eases back to full speed
+    while (spare >= STEP && diver.state === "falling") { spare -= STEP; step(); }
+  } else if (moving && diver.state === "hit") {
+    // Bounce off in slow motion, then drop away.
+    after += dt;
+    slowdown = Math.min(1, slowdown + dt * 0.25);
+    tumble += dt * slowdown * 1.3;
+    before = { ...diver };
+    diver.depth += dt * slowdown * (after < 0.7 ? -9 : 14);
+    const away = blockAt(diver.by!, diver.time);
+    diver.x += Math.sign(diver.x - away.x || 1) * dt * slowdown * 9;
+    diver.z += Math.sign(diver.z - away.z || 1) * dt * slowdown * 5;
+    before = { ...diver };
+    if (after > 1.25 && screen === "fall") finish();
+  } else if (moving && diver.state === "safe") {
+    after += dt;
+    canopy = Math.min(1, canopy + dt / 0.55);
+    const { fallen, speed } = descend(after, entry, course.ground - 1.5 - opened);
+    diver.depth = opened + fallen; diver.speed = speed;
+    diver.x *= Math.exp(-dt * 1.2); diver.z *= Math.exp(-dt * 1.2);
+    diver.vx *= Math.exp(-dt * 3); diver.vz *= Math.exp(-dt * 3);
+    before = { ...diver };
+    if (after >= TOUCH && screen === "fall") { sound.land(); buzz([110, 50, 30]); finish(); }
+  }
+  const t = screen === "fall" && diver.state === "falling" ? spare / STEP : 1;
+  const view: Diver = { ...diver, x: mix(before.x, diver.x, t), z: mix(before.z, diver.z, t), depth: mix(before.depth, diver.depth, t), time: mix(before.time, diver.time, t) };
+  if (screen !== "title") world.render(view, { now: now / 1000, dt: moving ? dt : 0, scene: screen === "scene" ? scene : undefined, mist: screen === "scene" ? 1 - Math.max(0, Math.min(1, (scene + 0.3) / 1.7)) : 0, stage, canopy, under: after, tumble, input: screen === "fall" ? controls() : { x: 0, z: 0 } });
+  sound.air(screen === "scene" ? 0.12 + Math.min(1, Math.max(0, scene - 2.7)) * 0.13 : screen === "fall" ? (diver.state === "hit" ? 0.1 : Math.min(1.6, (diver.speed / 72) ** 2) * (1 + 0.5 * stormAt(course, diver.depth))) : 0);
+  if (screen === "fall") hud();
+  drawGraph($<HTMLCanvasElement>("graph"), year, path, diver.state === "falling" ? undefined : diver.state, diver.by?.day);
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+
+if (import.meta.env.DEV) {
+  if (query.has("still")) { let n = 0; const count = () => { if (++n === 14) void fetch("/__go" + location.search); else requestAnimationFrame(count); }; requestAnimationFrame(count); }
+  // ?lite draws at a fraction of the resolution, for checking controls without a GPU.
+  if (query.has("lite")) { world.scale = 0.25; world.resize(); }
+  Object.assign(window, { gitfall: {
+    get diver() { return diver; }, get screen() { return screen; }, get course() { return course; }, get scene() { return scene; }, get after() { return after; }, get ready() { return ready; },
+    /** Straight to the parachute opening, or held at a number of seconds after it. */
+    land(at?: number) {
+      start();
+      diver.state = "safe"; diver.depth = opened = course.length + CHUTE; diver.speed = entry = 66; diver.x = 12; stage = 1;
+      after = at ?? 0; canopy = Math.max(0.03, Math.min(1, after / 0.55)); holding = at !== undefined;
+      diver.depth = opened + descend(after, entry, course.ground - 1.5 - opened).fallen; before = { ...diver };
+      if (after >= TOUCH) finish();
+    },
+    pilot(on: boolean) { pilot = on ? findRoute(course, stopsFor(course.others)) : undefined; },
+    /** Skip to a week, steered by the pilot. */
+    skip(week: number) { while (diver.state === "falling" && weekAt(diver.depth) < week) step(); stage = 1; before = { ...diver }; world.cut(); },
+  } });
+  if (frozen !== undefined) { $<HTMLInputElement>("name").value = "torvalds"; board(demoYear(demoName), "torvalds"); }
+  // ?show=hit or ?show=safe opens on an end screen, ?show=fall mid-fall, ?show=steal or ?show=saved on a spare chute moment.
+  const wanted = query.get("show");
+  if (wanted) {
+    course.others = placeOthers(course);
+    start();
+    pilot = findRoute(course, stopsFor(course.others));
+    (window as any).gitfall.skip(wanted === "safe" ? 99 : Number(query.get("week") ?? (wanted === "storm" ? 0 : 22)));
+    if (wanted === "storm") (window as any).gitfall.skip(course.storm - 0.7);
+    pilot = undefined;
+    if (wanted === "hit") while (diver.state === "falling") step();
+    if (wanted === "safe") { diver.depth = course.ground - 1.5; opened = diver.depth; canopy = 1; }
+    if (wanted === "landing") (window as any).gitfall.land(query.has("at") ? Number(query.get("at")) : undefined);
+    if (wanted === "paused") { hud(); pause(); }
+    if (wanted === "steal" || wanted === "saved") {
+      if (wanted === "steal") pilot = findRoute(course, stopsFor(course.others));
+      else diver.spares = 1;
+      while (diver.state === "falling" && !(wanted === "steal" ? diver.stolen.length : diver.broken.length)) step();
+      for (let i = 0; i < 13; i++) step();
+      pilot = undefined; holding = true;
+    } else if (!["fall", "storm", "paused", "landing"].includes(wanted)) { after = wanted === "safe" ? TOUCH + 3 : 2; tumble = wanted === "hit" ? 0.4 : 0; finish(); }
+  }
+  // ?bench=<url> lets the pilot fall for a while and reports real frame times.
+  const bench = query.get("bench");
+  if (bench) {
+    if (!query.has("title")) board(demoYear(demoName), query.get("as") ?? "Git Fall");
+    if (query.get("go")) skipping = true;
+    // ?go=1.5:20,4:-1 skips to week 20 at 1.5s after the jump and lets go of the controls at 4s.
+    const stops = (query.get("go") ?? "").split(",").filter(Boolean).map((s) => s.split(":").map(Number));
+    // ?snap=0.2,0.8 collects frames at those moments into one contact sheet.
+    const snaps = (query.get("snap") ?? "").split(",").filter(Boolean).map(Number);
+    const sheet = document.createElement("canvas"); sheet.width = 1600; sheet.height = 450 * Math.ceil(snaps.length / 2);
+    let taken = 0;
+    const times: number[] = [];
+    let out = query.has("title") ? performance.now() : 0;
+    const seconds = Number(query.get("seconds") ?? 14);
+    let previous = performance.now();
+    const lap = (now: number) => {
+      times.push(now - previous); previous = now;
+      if (taken < snaps.length && (screen === "scene" ? scene : LEAP + diver.time) > snaps[taken]) {
+        world.renderer.render(world.scene, world.camera);
+        sheet.getContext("2d")!.drawImage(world.renderer.domElement, (taken % 2) * 800, Math.floor(taken / 2) * 450, 800, 450);
+        taken++;
+      }
+      if (screen !== "fall" && !out) { requestAnimationFrame(lap); return; } // the clock starts at the jump
+      out ||= now;
+      if (stops.length && now - out > stops[0][0] * 1000) {
+        const [, week] = stops.shift()!;
+        pilot = week < 0 ? undefined : findRoute(course, stopsFor(course.others));
+        if (week >= 0) { (window as any).gitfall.skip(week); times.length = 0; } // measure from here, not the plane
+      }
+      if (now - out < seconds * 1000 && !(snaps.length && taken === snaps.length)) return void requestAnimationFrame(lap);
+      times.sort((a, b) => a - b);
+      const at = (p: number) => times[Math.floor(times.length * p)].toFixed(1);
+      const gl = world.renderer.getContext(), info = gl.getExtension("WEBGL_debug_renderer_info");
+      const size = [innerWidth, innerHeight, world.renderer.getPixelRatio()], { triangles } = world.renderer.info.render;
+      world.renderer.render(world.scene, world.camera);
+      const shot = (taken ? sheet : world.renderer.domElement).toDataURL("image/jpeg", 0.9);
+      void fetch(bench, { method: "POST", mode: "no-cors", body: JSON.stringify({ gpu: info && gl.getParameter(info.UNMASKED_RENDERER_WEBGL), size, frames: times.length, median: at(0.5), p95: at(0.95), p99: at(0.99), triangles, state: diver.state, time: diver.time, shot }) });
+    };
+    requestAnimationFrame(lap);
+  }
+}
