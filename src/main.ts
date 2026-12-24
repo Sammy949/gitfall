@@ -260,6 +260,7 @@ $("skip").addEventListener("click", () => { skipping = true; });
 $("other").addEventListener("click", () => { $("title").classList.remove("leaving"); $("title").inert = false; show("title"); $<HTMLInputElement>("name").select(); });
 $("again").addEventListener("click", start);
 $("share").addEventListener("click", share);
+for (const link of document.querySelectorAll("[data-star]")) link.addEventListener("click", () => track("star"));
 $("stop").addEventListener("click", () => { if (screen === "fall" && diver.state === "falling") pause(); });
 $("resume").addEventListener("click", resume);
 $("mute").addEventListener("click", () => { toggleSound(); $("mute").blur(); });
