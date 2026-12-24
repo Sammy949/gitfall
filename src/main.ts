@@ -254,15 +254,17 @@ async function share() {
   const link = location.origin + (lastFall ? `/?fall=${lastFall}` : who ? `/?u=${encodeURIComponent(who)}` : "");
   const file = new File([blob], `gitfall${who ? "-" + who : ""}.png`, { type: "image/png" });
   try {
-    if (navigator.canShare?.({ files: [file] })) return void (await navigator.share({ files: [file], text: `${text} ${link}` }));
+    // Phones get their share sheet. Laptops have one too (Windows), but there the link is what people want, so it's copied.
+    if (touch && navigator.canShare?.({ files: [file] })) return void (await navigator.share({ files: [file], text: `${text} ${link}` }));
   } catch (error) {
     if ((error as Error).name === "AbortError") return; // closed the share sheet
   }
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob); a.download = file.name; a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 4000);
-  label.textContent = "Saved";
-  navigator.clipboard?.writeText(`${text} ${link}`).catch(() => {}); // the words too, for pasting under it
+  const copied = await navigator.clipboard?.writeText(`${text} ${link}`).then(() => true, () => false); // the words too, for pasting under it
+  label.textContent = copied ? "Link copied" : "Saved";
+  if (!copied && lastFall) window.prompt("Copy your link", link); // where the clipboard is blocked, the link is never lost
 }
 
 function finish() {
