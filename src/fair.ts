@@ -1,4 +1,5 @@
-import { BODY, type Block, type Controls, type Course, type Diver, EDGE_X, EDGE_Z, GAP, LEAD, type Other, STEP, aheadBy, blockAt, buildCourse, fall, jump, terminal, weekAt } from "./fall";
+import { BODY, type Block, type Controls, type Course, type Diver, EDGE_X, EDGE_Z, GAP, LEAD, type Other, STEP, aheadBy, blockAt, buildCourse, fall, jump, terminal, weekAt } from "./fall.js";
+import { cos, hypot, sin } from "./exact.js";
 import type { Year } from "./year";
 
 const CELL = 2;
@@ -44,7 +45,7 @@ export function findRoute(course: Course, via: Stop[] = []): { x: number; z: num
         const score = cost[here + step[m]] + price[m];
         if (score < top) { top = score; source = here + step[m]; }
       }
-      next[here] = top + (room < 3 ? 1 : 0) + (stop ? Math.hypot(x - stop.x, z - stop.z) * 2 : 0);
+      next[here] = top + (room < 3 ? 1 : 0) + (stop ? hypot(x - stop.x, z - stop.z) * 2 : 0);
       back[here] = source;
     }
     cost = next;
@@ -94,9 +95,9 @@ export function casualFall(course: Course, run: number, dt = 1 / 30): Diver {
       let best = Infinity;
       for (let i = 0; i <= 24; i++) {
         const angle = (i % 8) * 0.785 + rand() * 0.3, far = i ? 5 * (1 + Math.floor((i - 1) / 8)) : 0;
-        const x = d.x + Math.cos(angle) * far, z = d.z + Math.sin(angle) * far;
+        const x = d.x + cos(angle) * far, z = d.z + sin(angle) * far;
         if (Math.abs(x) > EDGE_X || Math.abs(z) > EDGE_Z) continue;
-        let score = far * 0.05 + Math.hypot(x, z) * 0.012;
+        let score = far * 0.05 + hypot(x, z) * 0.012;
         near.forEach((b, n) => {
           const gap = Math.max(Math.abs(x - spots[n].x), Math.abs(z - spots[n].z)) - b.half - BODY + slip[n];
           if (gap < 1.2) score += 12 / (0.3 + Math.max(0, b.depth - d.depth) / d.speed);
@@ -143,9 +144,9 @@ export function placeOthers(course: Course): Other[] {
     const meet = passes.findIndex((p) => p.week === week);
     if (meet < 1) continue;
     const near = (from: { x: number; z: number }, p: { week: number; t: number }) =>
-      cells.filter((c) => room(p.week, p.t, c.x, c.z) > 1).sort((a, b) => Math.hypot(a.x - from.x, a.z - from.z) - Math.hypot(b.x - from.x, b.z - from.z))[0] ?? from;
+      cells.filter((c) => room(p.week, p.t, c.x, c.z) > 1).sort((a, b) => hypot(a.x - from.x, a.z - from.z) - hypot(b.x - from.x, b.z - from.z))[0] ?? from;
     // Away from the middle, so going for them costs you something.
-    const spots = cells.filter((c) => Math.hypot(c.x, c.z) > 10 && room(week, passes[meet].t, c.x, c.z) > 1.5 && room(week, time + 0.4, c.x, c.z) > 1.5);
+    const spots = cells.filter((c) => hypot(c.x, c.z) > 10 && room(week, passes[meet].t, c.x, c.z) > 1.5 && room(week, time + 0.4, c.x, c.z) > 1.5);
     for (let go = 0; go < Math.min(8, spots.length); go++) {
       const spot = spots[(go * 37 + n * 53 + course.blocks.length) % spots.length];
       const path = passes.map((p) => ({ t: p.t, ...spot }));

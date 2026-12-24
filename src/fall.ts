@@ -1,3 +1,4 @@
+import { hypot, log, pow, sin } from "./exact.js";
 import type { Day, Year } from "./year";
 
 /** Metres. You fall along y; each week is one layer, its days shuffled across x. */
@@ -45,7 +46,7 @@ const gather = (speed: number, target: number, dt: number) => speed + clamp(targ
 /** Where a block is at a moment. */
 export function blockAt(b: Block, time: number): { x: number; z: number } {
   if (!b.slide) return b;
-  const s = Math.sin(b.slide.rate * time + b.slide.phase);
+  const s = sin(b.slide.rate * time + b.slide.phase);
   return { x: b.x + b.slide.x * s, z: b.z + b.slide.z * s };
 }
 
@@ -77,13 +78,13 @@ export function buildCourse(year: Year, scale = 1): Course {
   for (const day of year.days) {
     if (!day.count) continue;
     const { week, row } = day;
-    const weight = Math.log1p(day.count) / Math.log1p(year.max);
+    const weight = log(1 + day.count) / log(1 + year.max);
     // Neighbouring days never share a depth lane, so a full week still has holes.
     const lane = (row * (hash(week * 3 + 1) < 0.5 ? 2 : 3) + Math.floor(hash(week * 3 + 2) * 5)) % 5;
     // Without the shuffle, an empty weekend would be a safe column to hide in all year.
     const column = (row * (hash(week * 5 + 4) < 0.5 ? 1 : 3) + Math.floor(hash(week * 5 + 1) * 7)) % 7;
     const wobble = (k: number) => hash(week * 71 + row * 13 + k) - 0.5;
-    const half = (2.3 + 5 * weight ** 1.3) * scale;
+    const half = (2.3 + 5 * pow(weight, 1.3)) * scale;
     const block: Block = {
       day, half, tall: half * 1.5,
       x: (column - 3) * LANE + wobble(5) * 5,
@@ -114,7 +115,7 @@ export const weekAt = (depth: number) => (depth - LEAD) / GAP;
 export function fall(d: Diver, input: Controls, course: Course, dt = STEP): void {
   if (d.state !== "falling") return;
   let ix = clamp(input.x, -1, 1), iz = clamp(input.z, -1, 1);
-  const size = Math.hypot(ix, iz);
+  const size = hypot(ix, iz);
   if (size > 1) { ix /= size; iz /= size; }
   const grip = Math.min(1, dt * 5.5);
   d.vx += (ix * 27 - d.vx) * grip;
@@ -132,7 +133,7 @@ export function fall(d: Diver, input: Controls, course: Course, dt = STEP): void
   course.others.forEach((o, i) => {
     if (d.stolen.includes(i) || Math.abs(aheadBy(o, d.time)) > 6) return;
     const at = otherAt(o, d.time);
-    if (Math.hypot(at.x - d.x, at.z - d.z) < CATCH) { d.stolen = [...d.stolen, i]; d.spares++; }
+    if (hypot(at.x - d.x, at.z - d.z) < CATCH) { d.stolen = [...d.stolen, i]; d.spares++; }
   });
 
   const week = Math.round(weekAt(d.depth));

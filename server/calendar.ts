@@ -1,5 +1,7 @@
+import { calendarText, sign, signing } from "./sign.js";
+
 /** A username in, a year of daily counts out. Reads GitHub's public calendar, so no token is needed. */
-export type Calendar = { login: string; counts: number[]; end: string };
+export type Calendar = { login: string; counts: number[]; end: string; receipt?: string };
 const NAME = /^[a-z\d](?:[a-z\d]|-(?=[a-z\d])){0,38}$/i;
 
 export function parseCalendar(html: string, today = new Date().toISOString().slice(0, 10)): { counts: number[]; end: string } {
@@ -35,7 +37,10 @@ export async function calendar(request: Request): Promise<Response> {
     if (page.status === 404) return reply(404, { error: `There's no ${login} on GitHub.` });
     if (page.status === 429) return reply(429, { error: "GitHub is busy. Try again in a minute." });
     if (!page.ok) throw new Error(`GitHub ${page.status}`);
-    return reply(200, { login, ...parseCalendar(await page.text()) } satisfies Calendar, "public, s-maxage=3600");
+    const year = { login, ...parseCalendar(await page.text()) };
+    // The receipt lets a run on this year be posted later without asking GitHub again.
+    const receipt = signing() ? await sign(calendarText(year)) : undefined;
+    return reply(200, { ...year, receipt } satisfies Calendar, "public, s-maxage=3600");
   } catch (error) {
     console.error("calendar", error);
     return reply(502, { error: "Couldn't reach GitHub. Try again." });

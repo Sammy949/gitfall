@@ -10,6 +10,8 @@ import { loadModels } from "./models";
 import { World } from "./world";
 import { HOLD, LEAP } from "./intro";
 import { DEMOS, type Demo, type Year, buildYear, demoYear } from "./year";
+import { Recorder, settle } from "./replay";
+import type { Board, Entry } from "../server/record";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const query = new URLSearchParams(location.search);
@@ -72,12 +74,14 @@ let stretch = 0, calmUntil = 0; // slow motion left after a near miss, and when 
 let entry = 62, opened = 0; // speed and depth when the chute opened
 let scene = 0; // seconds into the plane scene
 let ready = false; // the year is measured and built
+let tuned = false; // with the same block sizes the server will use
 
 function show(next: Screen) { screen = next; document.body.dataset.screen = next; }
 
 const worker = new Worker(new URL("./tune.worker.ts", import.meta.url), { type: "module" });
 worker.onmessage = (e: MessageEvent<Course>) => {
   course = e.data;
+  tuned = true;
   year = course.year;
   world.setCourse(course);
   ready = true;
@@ -88,7 +92,7 @@ worker.onerror = () => { ready = true; }; // worst case: the blocks keep their p
 function board(next: Year, name: string, login = "") {
   sound.start();
   who = login;
-  ready = false;
+  ready = tuned = false;
   course = buildCourse(next);
   year = next;
   if (import.meta.env.DEV && query.has("quick")) ready = true; // filming: keep the plain sizes
@@ -121,6 +125,7 @@ async function ask(event: Event) {
     if (!answer.ok) { note(body.error ?? "Couldn't reach GitHub. Try again."); return input.focus(); }
     note("");
     board(buildYear(body.counts, new Date(body.end)), body.login, body.login);
+    calendar = body.receipt ? body : undefined;
   } catch {
     if (turn === asking) note("Couldn't reach GitHub. Try again.");
   } finally {
@@ -134,6 +139,7 @@ function start() {
   track("jump");
   const first = screen === "scene";
   diver = jump(); before = { ...diver };
+  tape = new Recorder();
   path = []; passed = new Set();
   spare = canopy = tumble = after = closeUntil = 0;
   slowdown = 1; stretch = calmUntil = 0;
@@ -148,6 +154,78 @@ const longDate = (d: Date) => d.toLocaleDateString("en-GB", { day: "numeric", mo
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
 let shown = { title: "", stats: [] as [number, string][] };
+
+// Today's board for the year you fell through. Signing in only tells Git Fall your GitHub username.
+let calendar: Calendar | undefined; // the real year being played, with the server's receipt for it
+let tape = new Recorder();
+let ended: Diver | undefined; // development: the fall as it stood the moment it ended
+let posting: { calendar: Calendar; tape: number[] } | undefined;
+const signIn = { login: null as string | null, enabled: false };
+const ordinal = (n: number) => { const s = ["th", "st", "nd", "rd"], v = n % 100; return n + (s[(v - 20) % 10] || s[v] || s[0]); };
+function setBoard(...parts: (string | Node)[]) { $("board").replaceChildren(...parts); }
+function describe(e: Entry, year: Year) {
+  if (e.landed) return e.close ? `landed with ${plural(e.close, "close call")}` : "landed";
+  const day = year.days.find((d) => d.week === e.week)?.date;
+  return day ? `fell in ${day.toLocaleDateString("en-GB", { month: "long", timeZone: "UTC" })}` : "fell";
+}
+function offer() {
+  const button = Object.assign(document.createElement("button"), { type: "button", textContent: "Sign in with GitHub to post this run" });
+  button.addEventListener("click", startSignIn);
+  setBoard(button);
+}
+function startSignIn() {
+  track("sign-in");
+  // A small window keeps the game where it is. Where windows are blocked, the whole page goes and comes back.
+  const win = window.open("/api/auth/start?popup", "gitfall-sign-in", "popup,width=520,height=720");
+  if (win) return setBoard("Finish signing in on GitHub...");
+  if (posting) sessionStorage.setItem("gitfall-post", JSON.stringify(posting));
+  location.href = "/api/auth/start";
+}
+/** Posts the run. Who leads goes in its own part, which upright phones leave out for room. */
+async function post(out = (text: string, top = "") => setBoard(text, Object.assign(document.createElement("span"), { className: "top", textContent: top }))) {
+  const run = posting;
+  if (!run) return;
+  posting = undefined;
+  out("Posting your run...");
+  try {
+    const answer = await fetch("/api/record", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(run), signal: AbortSignal.timeout(30_000) });
+    const body = (await answer.json()) as Board & { error?: string };
+    if (answer.status === 401) { signIn.login = null; footer(); posting = run; return offer(); }
+    if (!answer.ok) return out(body.error ?? "Couldn't post your run. Try again.");
+    track("posted");
+    const whose = run.calendar.login.toLowerCase() === signIn.login?.toLowerCase() ? "your year" : `@${run.calendar.login}'s year`;
+    const text = body.of === 1 ? `First on today's board for ${whose}.`
+      : body.better ? `${ordinal(body.rank)} of ${body.of} today on ${whose}.` : `Your best today is still ${ordinal(body.rank)} of ${body.of} on ${whose}.`;
+    out(text, body.rank > 1 ? ` Top: @${body.top[0].driver}, ${describe(body.top[0], buildYear(run.calendar.counts, new Date(run.calendar.end)))}.` : "");
+  } catch {
+    posting = run;
+    out("Couldn't post your run. Try again.");
+  }
+}
+function footer() {
+  const out = $<HTMLButtonElement>("out");
+  out.hidden = !signIn.login;
+  out.querySelector("span")!.textContent = `@${signIn.login ?? ""}`;
+}
+// The sign-in window reports back through storage, then closes.
+window.addEventListener("storage", (e) => {
+  if (e.key !== "gitfall-sign-in" || !e.newValue) return;
+  const { login, error } = JSON.parse(e.newValue) as { login: string | null; error: string | null };
+  if (login) { signIn.login = login; footer(); if (posting && screen === "end") post(); }
+  else if (screen === "end") { setBoard(error ?? "Couldn't sign in."); }
+});
+$("out").addEventListener("click", async () => {
+  await fetch("/api/auth/out", { method: "POST" }).catch(() => {});
+  signIn.login = null; footer();
+});
+fetch("/api/auth/me").then((r) => (r.ok ? r.json() : undefined)).then((me?: { login: string | null; enabled: boolean }) => {
+  if (!me) return;
+  Object.assign(signIn, me); footer();
+  // Back from a full-page sign-in with a run to post.
+  const kept = sessionStorage.getItem("gitfall-post");
+  sessionStorage.removeItem("gitfall-post");
+  if (kept && me.login && screen === "title") { posting = JSON.parse(kept); post((text, top = "") => { $("note").textContent = text + top; }); }
+}).catch(() => {});
 
 /** Your fall as a picture: into the phone's share sheet, or saved where there is none. */
 async function share() {
@@ -189,6 +267,9 @@ function finish() {
   $("share").querySelector("span")!.textContent = "Share";
   show("end");
   $("result").focus({ preventScroll: true });
+  posting = calendar && tuned && signIn.enabled ? { calendar, tape: tape.tape } : undefined;
+  if (posting) signIn.login ? post() : offer();
+  else $("board").replaceChildren();
 }
 
 // Arrows or WASD, or drag anywhere.
@@ -255,7 +336,7 @@ function resume() { show("fall"); $("resume").blur(); }
 function toggleSound() { sound.mute(!sound.muted); $("mute").setAttribute("aria-pressed", String(!sound.muted)); }
 $("who").addEventListener("submit", ask);
 if (query.get("u")) $<HTMLInputElement>("name").value = query.get("u")!.slice(0, 39);
-$("demo").addEventListener("click", () => { asking++; $("note").textContent = ""; board(demoYear(demoName), "Git Fall"); });
+$("demo").addEventListener("click", () => { asking++; calendar = undefined; $("note").textContent = ""; board(demoYear(demoName), "Git Fall"); });
 $("skip").addEventListener("click", () => { skipping = true; });
 $("other").addEventListener("click", () => { $("title").classList.remove("leaving"); $("title").inert = false; show("title"); $<HTMLInputElement>("name").select(); });
 $("again").addEventListener("click", start);
@@ -298,7 +379,10 @@ function hud() {
 function step() {
   before = { ...diver };
   const { close, spares, stolen, broken } = diver;
-  fall(diver, controls(), course);
+  const input = settle(controls());
+  if (diver.state === "falling") tape.add(input);
+  fall(diver, input, course);
+  if (import.meta.env.DEV && diver.state !== "falling" && before.state === "falling") ended = { ...diver };
   for (let w = Math.floor(weekAt(diver.depth)) - 1; w <= weekAt(diver.depth) + 1; w++) for (const b of course.weeks[w] ?? []) {
     if (passed.has(b) || diver.depth < b.depth) continue;
     passed.add(b);
@@ -403,6 +487,8 @@ if (import.meta.env.DEV) {
       if (after >= TOUCH) finish();
     },
     pilot(on: boolean) { pilot = on ? findRoute(course, stopsFor(course.others)) : undefined; },
+    /** Testing: the inputs of this fall and how it ended, to replay elsewhere. */
+    tape: () => ({ tape: tape.tape, ...ended, tuned, scale: course.scale }),
     /** Skip to a week, steered by the pilot. */
     skip(week: number) { while (diver.state === "falling" && weekAt(diver.depth) < week) step(); stage = 1; before = { ...diver }; world.cut(); },
   } });
