@@ -2,6 +2,7 @@
 @font-face { font-family: Text; src: url("/fonts/text.woff2") format("woff2"); font-weight: 400 900; font-display: swap; }
 :root { --ink: #0b2f3a; --page: #fdfdfa; --paper: #fffaec; --suit: #ffc21f; --edge: clamp(18px, 3.2vw, 44px); --left: max(var(--edge), env(safe-area-inset-left)); --right: max(var(--edge), env(safe-area-inset-right)); --top: max(var(--edge), env(safe-area-inset-top)); --low: max(var(--edge), calc(env(safe-area-inset-bottom) + 6px)); --graph: 92px; --dial: 168px; --chart: 23vh; }
 * { box-sizing: border-box; margin: 0; }
+[hidden] { display: none !important; }
 html, body { height: 100%; overflow: hidden; background: var(--page); color: var(--paper); font: 500 17px/1.4 Text, system-ui, sans-serif; overscroll-behavior: none; }
 body { -webkit-user-select: none; user-select: none; touch-action: none; }
 #sky { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
