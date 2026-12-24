@@ -10,8 +10,8 @@ import { loadModels } from "./models";
 import { World } from "./world";
 import { HOLD, LEAP } from "./intro";
 import { DEMOS, type Demo, type Year, buildYear, demoYear } from "./year";
-import { Recorder, settle } from "./replay";
-import type { Board, Entry } from "../server/record";
+import { Recorder, replay, settle } from "./replay";
+import type { Board, Entry, Shared } from "../server/record";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const query = new URLSearchParams(location.search);
@@ -114,6 +114,13 @@ async function ask(event: Event) {
   const login = input.value.trim().replace(/^@/, "").replace(/^(https?:\/\/)?(www\.)?github\.com\//i, "").split("/")[0];
   const note = (text: string) => { $("note").textContent = text; };
   if (!login) { note("Type a GitHub username first."); return input.focus(); }
+  // The year a link brought, exactly as it was played, so the friend's fall fits it.
+  if (shared && login.toLowerCase() === shared.calendar.login.toLowerCase()) {
+    ++asking; note("");
+    board(buildYear(shared.calendar.counts, new Date(shared.calendar.end)), shared.calendar.login, shared.calendar.login);
+    calendar = shared.calendar;
+    return;
+  }
   const turn = ++asking;
   button.disabled = true;
   $("who").classList.add("busy");
@@ -140,6 +147,9 @@ function start() {
   const first = screen === "scene";
   diver = jump(); before = { ...diver };
   tape = new Recorder();
+  lastFall = "";
+  const end = shared && calendar === shared.calendar && tuned ? replay(course, shared.tape) : undefined;
+  ghost = end && { d: jump(), before: jump(), i: -3, left: 0, end };
   path = []; passed = new Set();
   spare = canopy = tumble = after = closeUntil = 0;
   slowdown = 1; stretch = calmUntil = 0;
@@ -160,6 +170,10 @@ let calendar: Calendar | undefined; // the real year being played, with the serv
 let tape = new Recorder();
 let ended: Diver | undefined; // development: the fall as it stood the moment it ended
 let posting: { calendar: Calendar; tape: number[] } | undefined;
+let lastFall = ""; // the link id of the run just posted
+let shared: Shared | undefined; // the fall a "Fall with me" link brought
+/** That fall again, a step at a time beside yours. `end` is how it finishes. */
+let ghost: { d: Diver; before: Diver; i: number; left: number; end: Diver } | undefined;
 const signIn = { login: null as string | null, enabled: false };
 const ordinal = (n: number) => { const s = ["th", "st", "nd", "rd"], v = n % 100; return n + (s[(v - 20) % 10] || s[v] || s[0]); };
 function setBoard(...parts: (string | Node)[]) { $("board").replaceChildren(...parts); }
@@ -193,6 +207,7 @@ async function post(out = (text: string, top = "") => setBoard(text, Object.assi
     if (answer.status === 401) { signIn.login = null; footer(); posting = run; return offer(); }
     if (!answer.ok) return out(body.error ?? "Couldn't post your run. Try again.");
     track("posted");
+    lastFall = body.fall;
     const whose = run.calendar.login.toLowerCase() === signIn.login?.toLowerCase() ? "your year" : `@${run.calendar.login}'s year`;
     const text = body.of === 1 ? `First on today's board for ${whose}.`
       : body.better ? `${ordinal(body.rank)} of ${body.of} today on ${whose}.` : `Your best today is still ${ordinal(body.rank)} of ${body.of} on ${whose}.`;
@@ -235,8 +250,8 @@ async function share() {
   const blob = await new Promise<Blob | null>((done) => card.toBlob(done, "image/png"));
   if (!blob) return;
   const by = diver.by?.day;
-  const text = by ? `${longDate(by.date)} took me out in Git Fall.` : "I touched grass in Git Fall.";
-  const link = location.origin + (who ? `/?u=${encodeURIComponent(who)}` : "");
+  const text = (by ? `${longDate(by.date)} took me out in Git Fall.` : "I touched grass in Git Fall.") + (lastFall ? " Fall with me:" : "");
+  const link = location.origin + (lastFall ? `/?fall=${lastFall}` : who ? `/?u=${encodeURIComponent(who)}` : "");
   const file = new File([blob], `gitfall${who ? "-" + who : ""}.png`, { type: "image/png" });
   try {
     if (navigator.canShare?.({ files: [file] })) return void (await navigator.share({ files: [file], text: `${text} ${link}` }));
@@ -253,7 +268,8 @@ async function share() {
 function finish() {
   const by = diver.by?.day;
   $("result").textContent = by ? `${longDate(by.date)} took you out` : "You touched grass";
-  $("detail").textContent = by ? `${plural(by.count, "commit")}, right in the face.` : "";
+  const theirs = ghost && shared ? `@${shared.driver} ${ghost.end.by ? `fell on ${longDate(ghost.end.by.day.date)}` : "landed"}.` : "";
+  $("detail").textContent = [by ? `${plural(by.count, "commit")}, right in the face.` : "", theirs].filter(Boolean).join(" ");
   const dodged = by ? Math.max(0, passed.size - 1 - diver.broken.length) : course.blocks.length - diver.broken.length;
   const stats: [number, string][] = [[dodged, "dodged"], [diver.stolen.length, diver.stolen.length === 1 ? "chute stolen" : "chutes stolen"], [diver.close, diver.close === 1 ? "close call" : "close calls"]];
   $("stats").replaceChildren(...stats.filter(([n], i) => n || !i).map(([n, label], i) => {
@@ -336,6 +352,16 @@ function resume() { show("fall"); $("resume").blur(); }
 function toggleSound() { sound.mute(!sound.muted); $("mute").setAttribute("aria-pressed", String(!sound.muted)); }
 $("who").addEventListener("submit", ask);
 if (query.get("u")) $<HTMLInputElement>("name").value = query.get("u")!.slice(0, 39);
+// A "Fall with me" link: their year, with their fall beside yours.
+if (query.get("fall")) fetch(`/api/fall?id=${encodeURIComponent(query.get("fall")!)}`).then(async (r) => {
+  const body = (await r.json()) as Shared & { error?: string };
+  if (!r.ok) { $("note").textContent = body.error ?? "Couldn't open that fall."; return; }
+  shared = body;
+  track("fall link");
+  $<HTMLInputElement>("name").value = body.calendar.login;
+  const whose = body.calendar.login.toLowerCase() === body.driver.toLowerCase() ? "their" : `@${body.calendar.login}'s`;
+  $("note").textContent = `Fall with @${body.driver} through ${whose} year.`;
+}).catch(() => { $("note").textContent = "Couldn't open that fall."; });
 $("demo").addEventListener("click", () => { asking++; calendar = undefined; $("note").textContent = ""; board(demoYear(demoName), "Git Fall"); });
 $("skip").addEventListener("click", () => { skipping = true; });
 $("other").addEventListener("click", () => { $("title").classList.remove("leaving"); $("title").inert = false; show("title"); $<HTMLInputElement>("name").select(); });
@@ -383,6 +409,14 @@ function step() {
   if (diver.state === "falling") tape.add(input);
   fall(diver, input, course);
   if (import.meta.env.DEV && diver.state !== "falling" && before.state === "falling") ended = { ...diver };
+  if (ghost && ghost.d.state === "falling") {
+    const t = shared!.tape;
+    while (!ghost.left) { ghost.i += 3; ghost.left = t[ghost.i]; }
+    ghost.left--;
+    ghost.before = { ...ghost.d };
+    fall(ghost.d, { x: t[ghost.i + 1] / 64, z: t[ghost.i + 2] / 64 }, course);
+    if ((ghost.d.state as Diver["state"]) === "hit") { shout = `@${shared!.driver} is out!`; closeUntil = diver.time + 1.2; }
+  }
   for (let w = Math.floor(weekAt(diver.depth)) - 1; w <= weekAt(diver.depth) + 1; w++) for (const b of course.weeks[w] ?? []) {
     if (passed.has(b) || diver.depth < b.depth) continue;
     passed.add(b);
@@ -465,6 +499,8 @@ function frame(now: number) {
   const t = screen === "fall" && diver.state === "falling" ? spare / STEP : 1;
   const view: Diver = { ...diver, x: mix(before.x, diver.x, t), z: mix(before.z, diver.z, t), depth: mix(before.depth, diver.depth, t), time: mix(before.time, diver.time, t) };
   if (screen !== "title") world.render(view, { now: now / 1000, dt: moving ? dt : 0, scene: screen === "scene" ? scene : undefined, mist: screen === "scene" ? 1 - Math.max(0, Math.min(1, (scene + 0.3) / 1.7)) : 0, stage, canopy, under: after, tumble, input: screen === "fall" ? controls() : { x: 0, z: 0 } });
+  const g = ghost && screen === "fall" && diver.state === "falling" && ghost.d.state === "falling" ? ghost : undefined;
+  world.ghost(g && { ...g.d, x: mix(g.before.x, g.d.x, t), z: mix(g.before.z, g.d.z, t), depth: view.depth }, shared?.driver ?? "", now / 1000, { x: (g?.d.vx ?? 0) / 27, z: (g?.d.vz ?? 0) / 27 });
   sound.air(screen === "scene" ? 0.12 + Math.min(1, Math.max(0, scene - 2.7)) * 0.13 : screen === "fall" ? (diver.state === "hit" ? 0.1 : Math.min(1.6, (diver.speed / 72) ** 2) * (1 + 0.5 * stormAt(course, diver.depth))) : 0);
   if (screen === "fall") hud();
   drawGraph($<HTMLCanvasElement>("graph"), year, path, diver.state === "falling" ? undefined : diver.state, diver.by?.day);
@@ -487,6 +523,8 @@ if (import.meta.env.DEV) {
       if (after >= TOUCH) finish();
     },
     pilot(on: boolean) { pilot = on ? findRoute(course, stopsFor(course.others)) : undefined; },
+    /** Testing: the "Fall with me" id of the run just posted. */
+    link: () => lastFall,
     /** Testing: the inputs of this fall and how it ended, to replay elsewhere. */
     tape: () => ({ tape: tape.tape, ...ended, tuned, scale: course.scale }),
     /** Skip to a week, steered by the pilot. */

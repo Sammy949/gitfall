@@ -39,6 +39,10 @@ export class World {
   camera = new THREE.PerspectiveCamera(62, 1, 0.3, 22000);
   renderer: THREE.WebGLRenderer;
   diver = buildDiver();
+  /** A friend's fall, replayed beside you: see-through, and nothing can touch it. */
+  private friend = buildDiver();
+  private tag = new THREE.Sprite(new THREE.SpriteMaterial({ transparent: true, depthWrite: false, toneMapped: false, fog: false }));
+  private tagged = "";
   private uniforms = { uTime: { value: 0 }, uSun: { value: SUN }, uMe: { value: new THREE.Vector3() }, uFall: { value: 0 }, uMist: { value: 0 }, uOpen: { value: 0 }, uRush: { value: 0 }, uStorm: { value: 0 }, uShape: { value: new THREE.Vector2(1, 0) } };
   readonly plane = buildPlane();
   private intro: Intro;
@@ -89,7 +93,7 @@ export class World {
     sun.shadow.mapSize.set(1536, 1536);
     sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.02;
     this.scene.fog = new THREE.FogExp2(0x7fb6d2, 0.0013);
-    this.scene.add(this.dome, this.streaks, this.wisps, this.rubble, this.burst.group, this.diver.group, this.plane.group, this.chute, this.course, this.others.group, this.buildMist(), sun, sun.target, new THREE.HemisphereLight(0x9ccdf2, 0xc7a765, 1.25));
+    this.scene.add(this.dome, this.streaks, this.wisps, this.rubble, this.burst.group, this.diver.group, this.plane.group, this.chute, this.course, this.others.group, this.friend.group, this.tag, this.buildMist(), sun, sun.target, new THREE.HemisphereLight(0x9ccdf2, 0xc7a765, 1.25));
     this.reflectSky();
     this.intro = new Intro(this.scene, this.plane, this.diver);
     this.intro.hide();
@@ -475,6 +479,33 @@ export class World {
     return copy;
   }
 
+  /** Where the friend's fall is now, or nothing to hide it. They are always level with you: speed never depends on steering. */
+  ghost(d: Diver | undefined, name: string, now: number, input: { x: number; z: number }) {
+    const g = this.friend.group;
+    g.visible = this.tag.visible = !!d;
+    if (!d) return;
+    if (!g.userData.see) {
+      g.userData.see = true;
+      g.traverse((o) => {
+        if (!(o instanceof THREE.Mesh)) return;
+        o.castShadow = o.receiveShadow = false;
+        for (const m of [o.material].flat() as THREE.Material[]) Object.assign(m, { transparent: true, opacity: 0.3, depthWrite: false });
+      });
+    }
+    if (this.tagged !== name) {
+      this.tagged = name;
+      this.tag.material.map?.dispose();
+      this.tag.material.map = wordTexture("@" + name);
+      this.tag.material.needsUpdate = true;
+      this.tag.scale.set(2.8, 0.7, 1);
+      this.tag.material.opacity = 0.85;
+    }
+    g.position.set(d.x, -d.depth, d.z);
+    g.rotation.set(d.vz * 0.03, 0, -d.vx * 0.04);
+    this.friend.spare.visible = d.spares > 0;
+    this.friend.fly(now + 1.7, 0, 0, input, Math.min(0.3, Math.hypot(d.vx, d.vz) / 90));
+    this.tag.position.set(d.x, -d.depth + 0.6, d.z - 1.5);
+  }
   cut() { this.snap = true; this.kick.set(0, 0, 0); this.push.set(0, 0, 0); this.bank = 0; }
 
   /** Something just missed you: shove the diver and the camera away from it. */
@@ -605,6 +636,7 @@ export class World {
   private renderScene(scene: number, now: number, tall: boolean) {
     this.streaks.visible = this.chute.visible = this.wisps.visible = this.rubble.visible = this.burst.group.visible = false;
     this.others.hide();
+    this.friend.group.visible = this.tag.visible = false;
     this.diver.spare.visible = false;
     this.diver.group.visible = true;
     this.intro.at(scene, now, tall);

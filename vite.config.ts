@@ -1,14 +1,14 @@
 import { type Plugin, defineConfig, loadEnv } from "vite";
 import { calendar } from "./server/calendar";
 import { callback, me, out, start } from "./server/auth";
-import { record } from "./server/record";
+import { record, shared } from "./server/record";
 import { sessionCookie, signing } from "./server/sign";
 import { run } from "./server/dev-redis";
 
 // The handlers read process.env, as they do on Vercel. Locally that comes from .env files (gitignored).
 Object.assign(process.env, loadEnv("development", process.cwd(), ""));
 const handlers: Record<string, (r: Request) => Promise<Response>> = {
-  "/api/calendar": calendar, "/api/auth/start": start, "/api/auth/callback": callback, "/api/auth/me": me, "/api/auth/out": out, "/api/record": record,
+  "/api/calendar": calendar, "/api/auth/start": start, "/api/auth/callback": callback, "/api/auth/me": me, "/api/auth/out": out, "/api/record": record, "/api/fall": shared,
 };
 
 /** Serves the same handler locally that api/calendar.ts serves when deployed. */

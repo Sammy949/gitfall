@@ -3,7 +3,7 @@ import { fall, jump } from "../src/fall";
 import { fairCourse, findRoute, follow, stopsFor } from "../src/fair";
 import { Recorder, settle } from "../src/replay";
 import { calendarText, sessionCookie, sign } from "../server/sign";
-import { record } from "../server/record";
+import { record, shared } from "../server/record";
 import { buildYear } from "../src/year";
 import { run } from "../server/dev-redis";
 
@@ -41,6 +41,12 @@ test("a real run is replayed, posted and ranked", async () => {
   // A worse run doesn't replace your best.
   const again = await claim("bob", "still");
   expect(again.body).toMatchObject({ better: false, rank: 1, mine: { landed: true } });
+  // Every posted run gets its own link, holding the year as played and the inputs.
+  const link = await (await shared(new Request(`http://x/api/fall?id=${landed.body.fall}`))).json();
+  expect(link).toMatchObject({ driver: "bob", run: { landed: true }, calendar: { login: "Owner", end } });
+  expect(landed.body.fall).not.toBe(again.body.fall);
+  expect((await shared(new Request("http://x/api/fall?id=nope"))).status).toBe(400);
+  expect((await shared(new Request("http://x/api/fall?id=AAAAAAAAAA"))).status).toBe(404);
 }, 60_000);
 
 test("a year Git Fall didn't sign, or no sign-in, is refused", async () => {
