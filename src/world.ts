@@ -486,11 +486,20 @@ export class World {
     if (!d) return;
     if (!g.userData.see) {
       g.userData.see = true;
-      g.traverse((o) => {
-        if (!(o instanceof THREE.Mesh)) return;
+      // Drawn after the clouds, depth first: only its nearest surface shows, so it reads as one see-through
+      // figure instead of flickering against clouds or showing its arms through its body.
+      const depth = new THREE.MeshBasicMaterial({ colorWrite: false });
+      const meshes: THREE.Mesh[] = [];
+      g.traverse((o) => { if (o instanceof THREE.Mesh) meshes.push(o); });
+      for (const o of meshes) {
         o.castShadow = o.receiveShadow = false;
-        for (const m of [o.material].flat() as THREE.Material[]) Object.assign(m, { transparent: true, opacity: 0.3, depthWrite: false });
-      });
+        for (const m of [o.material].flat() as THREE.Material[]) Object.assign(m, { transparent: true, opacity: 0.4, depthWrite: false });
+        o.renderOrder = 9;
+        const first = o instanceof THREE.SkinnedMesh ? new THREE.SkinnedMesh(o.geometry, depth) : new THREE.Mesh(o.geometry, depth);
+        if (first instanceof THREE.SkinnedMesh) first.bind((o as THREE.SkinnedMesh).skeleton, (o as THREE.SkinnedMesh).bindMatrix);
+        first.renderOrder = 8;
+        o.add(first);
+      }
     }
     if (this.tagged !== name) {
       this.tagged = name;
@@ -499,6 +508,7 @@ export class World {
       this.tag.material.needsUpdate = true;
       this.tag.scale.set(2.8, 0.7, 1);
       this.tag.material.opacity = 0.85;
+      this.tag.renderOrder = 10;
     }
     g.position.set(d.x, -d.depth, d.z);
     g.rotation.set(d.vz * 0.03, 0, -d.vx * 0.04);
