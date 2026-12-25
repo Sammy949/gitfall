@@ -22,6 +22,30 @@ export class Intro {
   }
   hide() { this.spare.visible = false; this.diver.pack.visible = true; }
 
+  /**
+   * The friend from a "Fall with me" link: already wearing their parachute on the door side, they run and leap
+   * first, then drop away, and you follow. Places their tag over their head; says whether it shows.
+   */
+  friend(f: ReturnType<typeof buildDiver>, t: number, now: number, tag: THREE.Object3D) {
+    const bob = Math.sin(now * 1.7) * 0.07;
+    const run = clamp((t - 7.0) / (7.45 - 7.0), 0, 1), leap = clamp((t - 7.45) / 0.35, 0, 1), drop = Math.max(0, t - 7.8); // off on the green light
+    const stride = run > 0 && leap === 0 ? Math.sin(run * Math.PI * 4.4) : 0;
+    const onRamp = clamp((run - 0.55) / 0.45, 0, 1);
+    const g = f.group;
+    g.visible = t > 2.6;
+    g.position.set(lerp(0.5, 0, run), -0.02 - onRamp * 0.3 + Math.abs(stride) * 0.1 + Math.sin(leap * Math.PI * 0.62) * (leap > 0 ? 1 : 0) + bob * (1 - leap) - drop * drop * 10, lerp(-4.9, -0.7, run * (0.35 + 0.65 * run)) + leap * 0.7 + drop * 4);
+    g.rotation.set(Math.PI / 2 - run * (1 - leap) * 0.25 - leap * 0.7 - drop * 1.2, Math.PI, 0);
+    f.pack.visible = true;
+    f.stand({
+      arms: [stride * 1.1 + leap * 2.6, -stride * 1.1 + leap * 2.6],
+      spread: 0.2 + leap * 0.7, elbows: 0.25 + run * (1 - leap) * 1.1,
+      legs: [-stride + leap * 0.5, stride - leap * 0.6],
+      knees: [Math.max(0, stride) * 1.3 + leap * 0.9, Math.max(0, -stride) * 1.3 + leap * 0.4],
+    }, -leap * 0.3, now);
+    tag.position.copy(g.position).add(new THREE.Vector3(0, 1.25, 0));
+    return g.visible && drop < 0.25;
+  }
+
   /** Pose everything at a moment. now only drives small idle motion. */
   at(t: number, now: number, tall: boolean) {
     const { plane, diver, spare } = this;

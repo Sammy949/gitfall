@@ -500,7 +500,7 @@ function frame(now: number) {
   }
   const t = screen === "fall" && diver.state === "falling" ? spare / STEP : 1;
   const view: Diver = { ...diver, x: mix(before.x, diver.x, t), z: mix(before.z, diver.z, t), depth: mix(before.depth, diver.depth, t), time: mix(before.time, diver.time, t) };
-  if (screen !== "title") world.render(view, { now: now / 1000, dt: moving ? dt : 0, scene: screen === "scene" ? scene : undefined, mist: screen === "scene" ? 1 - Math.max(0, Math.min(1, (scene + 0.3) / 1.7)) : 0, stage, canopy, under: after, tumble, input: screen === "fall" ? controls() : { x: 0, z: 0 } });
+  if (screen !== "title") world.render(view, { now: now / 1000, dt: moving ? dt : 0, scene: screen === "scene" ? scene : undefined, friend: screen === "scene" && shared && calendar === shared.calendar ? shared.driver : undefined, mist: screen === "scene" ? 1 - Math.max(0, Math.min(1, (scene + 0.3) / 1.7)) : 0, stage, canopy, under: after, tumble, input: screen === "fall" ? controls() : { x: 0, z: 0 } });
   const g = ghost && screen === "fall" && diver.state === "falling" && ghost.d.state === "falling" ? ghost : undefined;
   world.ghost(g && { ...g.d, x: mix(g.before.x, g.d.x, t), z: mix(g.before.z, g.d.z, t), depth: view.depth }, shared?.driver ?? "", now / 1000, { x: (g?.d.vx ?? 0) / 27, z: (g?.d.vz ?? 0) / 27 });
   sound.air(screen === "scene" ? 0.12 + Math.min(1, Math.max(0, scene - 2.7)) * 0.13 : screen === "fall" ? (diver.state === "hit" ? 0.1 : Math.min(1.6, (diver.speed / 72) ** 2) * (1 + 0.5 * stormAt(course, diver.depth))) : 0);

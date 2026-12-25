@@ -484,6 +484,17 @@ export class World {
     const g = this.friend.group;
     g.visible = this.tag.visible = !!d;
     if (!d) return;
+    this.see(name);
+    g.position.set(d.x, -d.depth, d.z);
+    g.rotation.set(d.vz * 0.03, 0, -d.vx * 0.04);
+    this.friend.spare.visible = d.spares > 0;
+    this.friend.fly(now + 1.7, 0, 0, input, Math.min(0.3, Math.hypot(d.vx, d.vz) / 90));
+    this.tag.position.set(d.x, -d.depth + 0.6, d.z - 1.5);
+  }
+
+  /** The friend's diver, see-through and named. */
+  private see(name: string) {
+    const g = this.friend.group;
     if (!g.userData.see) {
       g.userData.see = true;
       // Drawn after the clouds, depth first: only its nearest surface shows, so it reads as one see-through
@@ -510,11 +521,6 @@ export class World {
       this.tag.material.opacity = 0.85;
       this.tag.renderOrder = 10;
     }
-    g.position.set(d.x, -d.depth, d.z);
-    g.rotation.set(d.vz * 0.03, 0, -d.vx * 0.04);
-    this.friend.spare.visible = d.spares > 0;
-    this.friend.fly(now + 1.7, 0, 0, input, Math.min(0.3, Math.hypot(d.vx, d.vz) / 90));
-    this.tag.position.set(d.x, -d.depth + 0.6, d.z - 1.5);
   }
   cut() { this.snap = true; this.kick.set(0, 0, 0); this.push.set(0, 0, 0); this.bank = 0; }
 
@@ -530,7 +536,7 @@ export class World {
    * stage 0: just out of the plane. 1: falling. Fractions sweep between them.
    * canopy 0..1 opens the parachute. under is the seconds since it opened; the camera chases until the flare, then drops in beside the landing.
    */
-  render(d: Diver, o: { now: number; dt: number; mist?: number; scene?: number; stage: number; canopy: number; under: number; tumble: number; input: { x: number; z: number } }) {
+  render(d: Diver, o: { now: number; dt: number; mist?: number; scene?: number; friend?: string; stage: number; canopy: number; under: number; tumble: number; input: { x: number; z: number } }) {
     const { now, dt, stage, canopy, under, tumble } = o;
     const landed = canopy ? under - TOUCH : -1, bump = this.reduced ? 0 : 1;
     const y = -d.depth;
@@ -551,7 +557,7 @@ export class World {
     this.streaks.visible = stage > 0.3 && canopy < 0.3;
 
     const tall = this.camera.aspect < 0.8, wide = tall ? 1.75 : 1;
-    if (o.scene !== undefined) return this.renderScene(o.scene, now, tall);
+    if (o.scene !== undefined) return this.renderScene(o.scene, now, tall, o.friend);
     this.intro.hide();
     const g = this.diver.group;
     g.visible = true;
@@ -643,13 +649,19 @@ export class World {
     this.hidden = broken;
   }
 
-  private renderScene(scene: number, now: number, tall: boolean) {
+  private renderScene(scene: number, now: number, tall: boolean, friend?: string) {
     this.streaks.visible = this.chute.visible = this.wisps.visible = this.rubble.visible = this.burst.group.visible = false;
     this.others.hide();
     this.friend.group.visible = this.tag.visible = false;
     this.diver.spare.visible = false;
     this.diver.group.visible = true;
     this.intro.at(scene, now, tall);
+    if (friend) {
+      // A "Fall with me" link: the friend is in the plane too, and goes first.
+      this.see(friend);
+      this.friend.spare.visible = false;
+      this.tag.visible = this.intro.friend(this.friend, scene, now, this.tag);
+    }
     this.shade(0, 0, -4, 15);
     this.camera.position.copy(this.intro.eye);
     this.camera.lookAt(this.intro.look);
