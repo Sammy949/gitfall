@@ -1,7 +1,7 @@
 import { CHUTE, type Block, type Controls, type Diver, type Course, STEP, aheadBy, blockAt, buildCourse, fall, jump, stormAt, weekAt } from "./fall";
 import type { Calendar } from "../server/calendar";
 import { findRoute, follow, placeOthers, stopsFor } from "./fair";
-import { drawGraph } from "./graph";
+import { drawGraph, type Mark } from "./graph";
 import { Sound } from "./sound";
 import { Dial } from "./dial";
 import { drawCard } from "./card";
@@ -67,6 +67,7 @@ let screen: Screen = "title";
 let diver: Diver = jump();
 let before = { ...diver };
 let path: { x: number; depth: number }[] = [];
+let marks: Mark[] = []; // spare chutes stolen and spent, for the graph
 let spare = 0, stage = 0, canopy = 0, tumble = 0, after = 0, closeUntil = 0;
 let passed = new Set<Block>();
 let slowdown = 1;
@@ -150,7 +151,7 @@ function start() {
   lastFall = "";
   const end = shared && calendar === shared.calendar && tuned ? replay(course, shared.tape) : undefined;
   ghost = end && { d: jump(), before: jump(), i: -3, left: 0, end };
-  path = []; passed = new Set();
+  path = []; marks = []; passed = new Set();
   spare = canopy = tumble = after = closeUntil = 0;
   slowdown = 1; stretch = calmUntil = 0;
   stage = first ? 0 : 0.6; // the long look at the plane is for the first jump only
@@ -246,7 +247,7 @@ fetch("/api/auth/me").then((r) => (r.ok ? r.json() : undefined)).then((me?: { lo
 async function share() {
   track("share");
   const label = $("share").querySelector("span")!;
-  const card = drawCard(world.still(), { ...shown, year, path, end: diver.state === "hit" ? "hit" : "safe", by: diver.by?.day, who, site: location.host });
+  const card = drawCard(world.still(), { ...shown, year, path, end: diver.state === "hit" ? "hit" : "safe", by: diver.by?.day, marks, who, site: location.host });
   const blob = await new Promise<Blob | null>((done) => card.toBlob(done, "image/png"));
   if (!blob) return;
   const by = diver.by?.day;
@@ -432,8 +433,8 @@ function step() {
     shout = `Busiest week: ${plural(course.weeks[course.storm].reduce((n, b) => n + b.day.count, 0), "commit")}!`;
     closeUntil = diver.time + 1.5; sound.thunder();
   }
-  if (diver.stolen !== stolen) { shout = "Got their spare!"; closeUntil = diver.time + 1.1; robbed = true; sound.zip(); buzz([25, 40, 25]); }
-  if (diver.spares < spares && diver.broken !== broken) { shout = "Spare chute saved you!"; closeUntil = diver.time + 1.3; sound.thud(); sound.snap(); buzz([70, 40, 40]); world.jolt(before.x - diver.x || 1, before.z - diver.z, 1.8); }
+  if (diver.stolen !== stolen) { marks.push({ saved: false, x: diver.x, depth: diver.depth }); shout = "Got their spare!"; closeUntil = diver.time + 1.1; robbed = true; sound.zip(); buzz([25, 40, 25]); }
+  if (diver.spares < spares && diver.broken !== broken) { marks.push({ saved: true, x: diver.x, depth: diver.depth }); shout = "Spare chute saved you!"; closeUntil = diver.time + 1.3; sound.thud(); sound.snap(); buzz([70, 40, 40]); world.jolt(before.x - diver.x || 1, before.z - diver.z, 1.8); }
   if (path.length === 0 || diver.depth - path[path.length - 1].depth > 9) path.push({ x: diver.x, depth: diver.depth });
   if (diver.state === "hit") { track("hit"); path.push({ x: diver.x, depth: diver.depth }); sound.thud(); buzz(160); slowdown = 0.16; }
   if (diver.state === "safe") { entry = diver.speed; opened = diver.depth; sound.snap(); buzz(60); }
@@ -505,7 +506,7 @@ function frame(now: number) {
   world.ghost(g && { ...g.d, x: mix(g.before.x, g.d.x, t), z: mix(g.before.z, g.d.z, t), depth: view.depth }, shared?.driver ?? "", now / 1000, { x: (g?.d.vx ?? 0) / 27, z: (g?.d.vz ?? 0) / 27 });
   sound.air(screen === "scene" ? 0.12 + Math.min(1, Math.max(0, scene - 2.7)) * 0.13 : screen === "fall" ? (diver.state === "hit" ? 0.1 : Math.min(1.6, (diver.speed / 72) ** 2) * (1 + 0.5 * stormAt(course, diver.depth))) : 0);
   if (screen === "fall") hud();
-  drawGraph($<HTMLCanvasElement>("graph"), year, path, diver.state === "falling" ? undefined : diver.state, diver.by?.day);
+  drawGraph($<HTMLCanvasElement>("graph"), year, path, diver.state === "falling" ? undefined : diver.state, diver.by?.day, false, marks);
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);

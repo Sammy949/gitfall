@@ -4,8 +4,11 @@ import { levelOf } from "./world";
 
 const SHADES = ["#2b8f53", "#55bb57", "#95da68", "#d6f7a0"]; // lighter is more, on a dark panel
 
+/** A spare chute moment on the path: where you stole one, or the day one took a hit for you. */
+export type Mark = { saved: boolean; x: number; depth: number };
+
 /** Your graph with the fall drawn over it: left to right is time, up and down is how far across you were. */
-export function drawGraph(canvas: HTMLCanvasElement, year: Year, path: { x: number; depth: number }[], end?: "hit" | "safe", by?: Day, sized = false) {
+export function drawGraph(canvas: HTMLCanvasElement, year: Year, path: { x: number; depth: number }[], end?: "hit" | "safe", by?: Day, sized = false, marks: Mark[] = []) {
   let w = canvas.width, h = canvas.height;
   if (!sized) { // sized to the page
     const box = canvas.getBoundingClientRect();
@@ -39,6 +42,22 @@ export function drawGraph(canvas: HTMLCanvasElement, year: Year, path: { x: numb
     path.forEach((p, i) => (i ? c.lineTo(...at(p)) : c.moveTo(...at(p))));
     c.lineTo(x, y);
     c.stroke();
+  }
+  for (const m of marks) {
+    const [mx, my] = at(m);
+    if (m.saved) { // a ring on the path: a spare took this hit, and the fall went on
+      for (const [width, color] of [[0.44, "#0b2f3a"], [0.22, "#fffaf0"]] as const) {
+        c.strokeStyle = color; c.lineWidth = cell * width;
+        c.beginPath(); c.arc(mx, my, cell * 0.5, 0, 7); c.stroke();
+      }
+    } else { // a little chute where you stole one: canopy and lines, hanging over the path
+      const r = cell * 0.62, top = my - cell * 0.95;
+      c.strokeStyle = "#0b2f3a"; c.lineWidth = cell * 0.12;
+      c.beginPath(); c.moveTo(mx - r, top); c.lineTo(mx, my); c.lineTo(mx + r, top); c.moveTo(mx, top); c.lineTo(mx, my); c.stroke();
+      c.fillStyle = "#fffaf0"; c.lineWidth = cell * 0.16;
+      c.beginPath(); c.arc(mx, top, r, Math.PI, 0); c.closePath(); c.fill(); c.stroke();
+      c.fillStyle = "#0b2f3a"; c.beginPath(); c.arc(mx, my, cell * 0.16, 0, 7); c.fill();
+    }
   }
   if (end === "hit") {
     const r = cell * 0.62;

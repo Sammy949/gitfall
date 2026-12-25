@@ -1,4 +1,4 @@
-import { drawGraph } from "./graph";
+import { drawGraph, type Mark } from "./graph";
 import type { Day, Year } from "./year";
 
 const W = 1600, H = 900;
@@ -25,7 +25,7 @@ function outlined(c: CanvasRenderingContext2D, text: string, x: number, y: numbe
 }
 
 /** A picture of how your fall went, for posting: the scene as it is now, the verdict, the numbers and your graph. */
-export function drawCard(scene: HTMLCanvasElement, o: { title: string; stats: [number, string][]; year: Year; path: { x: number; depth: number }[]; end: "hit" | "safe"; by?: Day; who: string; site: string }) {
+export function drawCard(scene: HTMLCanvasElement, o: { title: string; stats: [number, string][]; year: Year; path: { x: number; depth: number }[]; end: "hit" | "safe"; by?: Day; marks: Mark[]; who: string; site: string }) {
   const card = document.createElement("canvas");
   card.width = W; card.height = H;
   const c = card.getContext("2d")!;
@@ -78,7 +78,7 @@ export function drawCard(scene: HTMLCanvasElement, o: { title: string; stats: [n
   slab(c, 64, 660, W - 128, 186, DARK);
   const graph = document.createElement("canvas");
   graph.width = W - 128; graph.height = 186;
-  drawGraph(graph, o.year, o.path, o.end, o.by, true);
+  drawGraph(graph, o.year, o.path, o.end, o.by, true, o.marks);
   c.drawImage(graph, 64, 660);
   return card;
 }
