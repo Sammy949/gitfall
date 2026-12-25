@@ -1,10 +1,17 @@
-# Git Fall
+<h1 align="center"><a href="https://gitfall.com"><img src="docs/logo.png" alt="Git Fall" width="520"></a></h1>
 
-A skydiving game where your GitHub commits try to hit you.
+<p align="center">A skydiving game where your GitHub commits try to hit you.<br><b><a href="https://gitfall.com">Play it at gitfall.com</a></b></p>
 
-**Play it at [gitfall.com](https://gitfall.com).**
+![Falling through February of torvalds' year, with a friend's run from a Fall with me link beside you](docs/fall.jpg)
 
 Type a GitHub username. You jump out of a plane and fall through that person's contribution year, one week at a time. Every day with commits is a block in the sky, sized by how many there were. Dodge them, steal spare chutes from the other skydivers on the way down, and land on today.
+
+| | |
+| --- | --- |
+| ![The diver waiting in the plane's open door](docs/plane.jpg) | ![Catching another skydiver and taking their spare chute](docs/steal.jpg) |
+| Wait for the green light, then jump. | Catch the other skydivers and steal their spare chutes. |
+| ![The parachute opening over the fields](docs/land.jpg) | ![The landing screen: You touched grass](docs/grass.jpg) |
+| Make it through December and the chute opens. | Land, then share the run. |
 
 ## What's in it
 
