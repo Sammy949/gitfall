@@ -393,7 +393,7 @@ function hud() {
   // Only explained until you have done it once.
   const chance = !robbed && course.others.some((o) => { const ahead = aheadBy(o, diver.time); return ahead > 0 && ahead < 95; });
   dial.turn((weekAt(diver.depth) + 0.5) / year.weeks);
-  write("hint", diver.time < 3.2 ? (touch ? "Drag, or hold a side" : "Steer with the arrow keys") : diver.time < 6 ? "Red means it will hit you" : chance ? "Catch them. Steal their spare chute." : "");
+  write("hint", diver.time < 3.2 ? (touch ? "Drag, or hold a side" : "Steer with the arrow keys or WASD") : diver.time < 6 ? "Red means it will hit you" : chance ? "Catch them. Steal their spare chute." : "");
   const slots = Math.max(diver.spares, course.others.length);
   if (packs !== `${diver.spares}/${slots}`) {
     packs = `${diver.spares}/${slots}`;
