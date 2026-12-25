@@ -1,6 +1,6 @@
 <h1 align="center"><a href="https://gitfall.com"><img src="docs/logo.png" alt="Git Fall" width="520"></a></h1>
 
-<p align="center">A skydiving game where your GitHub commits try to hit you.<br><b><a href="https://gitfall.com">Play it at gitfall.com</a></b></p>
+<p align="center">A skydiving game where your GitHub commits try to hit you.<br><b><a href="https://gitfall.com">Play it at gitfall.com</a></b> · <a href="https://youtu.be/Jau0twqsFjc">Watch the trailer</a></p>
 
 ![Falling through February of torvalds' year, with a friend's run from a Fall with me link beside you](docs/fall.jpg)
 
