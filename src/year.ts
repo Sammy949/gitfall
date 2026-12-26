@@ -7,6 +7,10 @@ export type Demo = (typeof DEMOS)[number];
 
 const DAY = 86_400_000;
 
+/** Fewer days with commits than this is close to an empty sky (1 or 2 blocks in a 70 s fall), so it isn't played or ranked. */
+export const MIN_DAYS = 3;
+export const activeDays = (counts: unknown[]) => counts.filter((n) => typeof n === "number" && n > 0).length;
+
 export function buildYear(counts: number[], end: Date): Year {
   const last = Date.UTC(end.getUTCFullYear(), end.getUTCMonth(), end.getUTCDate());
   const first = last - (counts.length - 1) * DAY;

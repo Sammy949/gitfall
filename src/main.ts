@@ -10,7 +10,7 @@ import { loadModels } from "./models";
 import { World } from "./world";
 import { clearSky } from "./clear";
 import { HOLD, LEAP } from "./intro";
-import { DEMOS, type Demo, type Year, buildYear, demoYear } from "./year";
+import { DEMOS, MIN_DAYS, type Demo, type Year, activeDays, buildYear, demoYear } from "./year";
 import { Recorder, replay, settle } from "./replay";
 import type { Board, Entry, Shared } from "../server/record";
 
@@ -193,8 +193,8 @@ async function ask(event: Event) {
     if (turn !== asking || screen !== "title") return;
     if (!answer.ok) { note(body.error ?? "Couldn't reach GitHub. Try again."); return input.focus(); }
     note("");
-    // No commits means nothing to dodge: say so instead of an empty fall.
-    if (!body.counts.some((n) => n > 0)) return showClear(body.login);
+    // No commits (or one or two days of them) means nothing to dodge: say so instead of an empty fall.
+    if (activeDays(body.counts) < MIN_DAYS) return showClear(body.login, activeDays(body.counts));
     board(buildYear(body.counts, new Date(body.end)), body.login, body.login);
     calendar = body.receipt ? body : undefined;
     remember(body.login);
@@ -433,12 +433,14 @@ if (query.get("fall")) fetch(`/api/fall?id=${encodeURIComponent(query.get("fall"
 }).catch(() => { $("note").textContent = "Couldn't open that fall."; });
 // A year with no commits gets its own little scene in place of the list.
 let sky: ReturnType<typeof clearSky> | undefined;
-function showClear(login: string) {
+function showClear(login: string, days = 0) {
   const own = login.toLowerCase() === mine.toLowerCase();
+  const few = days === 1 ? "one day" : `${days} days`;
   $("clear-head").textContent = own ? "Clear skies over your year" : `Clear skies over @${login}`;
-  $("clear-why").textContent = own
-    ? "No public commits in the last year, so there's nothing to fall through. Private work counts if you turn on private contributions in your GitHub profile."
-    : `@${login} has no public commits in the last year, so there's nothing to fall through.`;
+  $("clear-why").textContent = (own
+    ? days ? `You only have public commits on ${few} in the last year, so there's almost nothing to fall through.` : "No public commits in the last year, so there's nothing to fall through."
+    : days ? `@${login} only has public commits on ${few} in the last year, so there's almost nothing to fall through.` : `@${login} has no public commits in the last year, so there's nothing to fall through.`)
+    + (own ? " Private work counts if you turn on private contributions in your GitHub profile." : "");
   $("clear").hidden = false; $("recent").hidden = true; $("demo").hidden = true;
   (sky ??= clearSky($("clear").querySelector("canvas")!)).show();
 }
