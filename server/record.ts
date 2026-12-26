@@ -36,6 +36,8 @@ export async function record(request: Request): Promise<Response> {
   if (!c || typeof c.login !== "string" || typeof c.end !== "string" || !Array.isArray(c.counts) || typeof c.receipt !== "string" || !Array.isArray(claim.tape))
     return json(400, { error: "That isn't a run." });
   if (!(await verify(calendarText(c), c.receipt))) return json(400, { error: "That year didn't come from Git Fall." });
+  // A year without commits has nothing to dodge, so every run on it would land.
+  if (!c.counts.some((n) => typeof n === "number" && n > 0)) return json(422, { error: "There's nothing in that year to fall through, so it can't go on a board." });
   const end = Date.parse(c.end);
   if (!(Math.abs(Date.now() - end) < 3 * DAY)) return json(410, { error: "That year has moved on. Jump again to post." });
 

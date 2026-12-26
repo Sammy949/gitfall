@@ -54,3 +54,12 @@ test("a year Git Fall didn't sign, or no sign-in, is refused", async () => {
   const answer = await record(new Request("http://x/api/record", { method: "POST", body: "{}" }));
   expect(answer.status).toBe(401);
 }, 60_000);
+
+test("a year with no commits can't go on a board", async () => {
+  const zeros = counts.map(() => 0);
+  const calendar = { login: "Quiet", end, counts: zeros, receipt: await sign(calendarText({ login: "Quiet", end, counts: zeros })) };
+  const cookie = (await sessionCookie("eve")).split(";")[0];
+  const answer = await record(new Request("http://x/api/record", { method: "POST", headers: { cookie }, body: JSON.stringify({ calendar, tape: [] }) }));
+  expect(answer.status).toBe(422);
+  expect(((await answer.json()) as { error: string }).error).toContain("nothing in that year");
+}, 60_000);
