@@ -14,7 +14,13 @@ section { position: fixed; inset: 0; display: none; }
 
 /* Front page */
 #title { background: var(--page); color: var(--ink); user-select: none; }
-[data-screen="title"] #title, #title.leaving { display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 24px 22px 9vh; }
+/* The title and input sit in the middle whatever hangs below them: the list and the empty-year scene shrink to the room left. */
+[data-screen="title"] #title, #title.leaving { --foot: 64px; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto minmax(0, 1.6fr); justify-items: center; padding: 24px 22px var(--foot); }
+#title .hero { grid-row: 2; display: flex; flex-direction: column; align-items: center; width: 100%; }
+#title .below { grid-row: 3; display: flex; flex-direction: column; align-items: center; width: 100%; min-height: 0; }
+#title .below > * { flex-shrink: 0; }
+#title .below > #recent { flex-shrink: 1; display: flex; flex-direction: column; min-height: 0; }
+#recent ul { flex: 0 1 auto; min-height: 52px; }
 #title.leaving { background: none; pointer-events: none; z-index: 2; }
 h1 { font-size: min(13.6vw, 17vh, 128px); display: flex; gap: 0.2em; line-height: 0.8; text-transform: uppercase; }
 .word { display: flex; }
@@ -33,6 +39,46 @@ h1 .drop svg { position: absolute; width: 0.74em; left: -0.115em; bottom: calc(1
 #go svg { width: 19px; }
 #who.busy #go svg { animation: fall-through 0.8s linear infinite; }
 @keyframes fall-through { from { translate: 0 -9px; opacity: 0; } 40%, 60% { opacity: 1; } to { translate: 0 9px; opacity: 0; } }
+#recent { width: min(470px, 100%); margin-top: 22px; text-align: left; }
+#title #recent[hidden] { display: none; }
+#recent h2 { margin: 0; padding: 0 10px 4px; font: 650 16px Text, system-ui, sans-serif; }
+#recent h2 { display: flex; align-items: center; gap: 8px; }
+#recent h2 span { display: grid; place-items: center; min-width: 24px; height: 24px; padding: 0 7px; border-radius: 12px; background: #fff; border: 1px solid #cfd6d4; font-size: 13px; font-weight: 650; color: var(--ink); font-variant-numeric: tabular-nums; }
+/* A fixed window that scrolls, faded at whichever edge has more behind it. */
+#recent ul { --fade: 22px; --top: 0px; --bottom: 0px; max-height: var(--list, 230px); margin: 0; padding: 0; list-style: none; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none;
+  mask-image: linear-gradient(to bottom, transparent, #000 var(--top), #000 calc(100% - var(--bottom)), transparent); }
+#recent ul::-webkit-scrollbar { display: none; }
+#recent ul.more-up { --top: var(--fade); }
+#recent ul.more-down { --bottom: var(--fade); }
+#recent button { display: flex; align-items: center; gap: 0 12px; width: 100%; min-height: 52px; padding: 8px 12px; border-radius: 12px; text-align: left; font-size: 16px; color: var(--ink); }
+#recent button::before { content: ""; flex: none; width: 8px; height: 8px; border-radius: 50%; background: #b9c6c9; }
+#recent button[data-end="landed"]::before { background: #6cba5e; }
+#recent button[data-end="fell"]::before { background: #d4503c; }
+#recent b { flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 650; }
+#recent button span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #4c626a; }
+#recent svg { flex: none; width: 18px; color: #4c626a; }
+#recent button:hover { background: #eef2f0; }
+#recent button:is(:hover, :focus-visible) svg { color: var(--ink); }
+#title #recent button:focus-visible { outline-offset: -3px; border-radius: 12px; }
+#recent:not([hidden]) + #note { margin-top: 6px; }
+@media (max-width: 640px) and (min-height: 481px) {
+  #recent button { display: grid; grid-template-columns: 8px 1fr 18px; grid-template-rows: auto auto; column-gap: 12px; padding: 9px 14px 9px 16px; }
+  #recent button::before { grid-row: 1 / 3; }
+  #recent b { grid-column: 2; max-width: none; }
+  #recent button span { grid-column: 2; font-size: 14px; }
+  #recent svg { grid-column: 3; grid-row: 1 / 3; }
+}
+@media (max-height: 760px) { #recent ul { --list: 182px; } }
+@media (max-height: 660px) { #clear canvas { width: 110px; height: 140px; } #recent { margin-top: 16px; } #recent ul { --list: 142px; } }
+#clear { display: flex; align-items: center; gap: 18px; width: min(470px, 100%); margin-top: 22px; text-align: left; }
+#clear[hidden] { display: none; }
+#clear canvas { flex: none; width: 150px; height: 190px; mask-image: linear-gradient(transparent, #000 18%, #000 82%, transparent), linear-gradient(90deg, transparent, #000 14%, #000 86%, transparent); mask-composite: intersect; }
+#clear > div { flex: 1; min-width: 0; }
+#clear h2 { margin: 0; overflow-wrap: anywhere; font: 400 22px/1.15 GitFall, system-ui, sans-serif; }
+#clear p { margin: 8px 0 0; font-size: 15px; line-height: 1.4; color: #4c626a; }
+#clear-go { min-height: 44px; margin-top: 14px; padding: 0 18px; border-radius: 9px; background: var(--ink); color: #fff; font-size: 15px; font-weight: 600; }
+#clear-go:hover { background: #14495a; }
+#clear:not([hidden]) + #note { margin-top: 6px; }
 #note { min-height: 24px; margin-top: 12px; font-size: 16px; font-weight: 500; text-align: center; }
 #demo { min-height: 44px; margin-top: -4px; font-size: 16px; font-weight: 550; }
 #demo { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 5px; }
@@ -50,7 +96,7 @@ h1 .drop svg { position: absolute; width: 0.74em; left: -0.115em; bottom: calc(1
 @keyframes appear { from { opacity: 0; } }
 
 /* Jump: everything on the page lets go */
-#title.leaving :is(i, .line, #who, #note, #demo, .credit) { animation: let-go 0.75s cubic-bezier(0.55, 0, 0.9, 0.45) forwards; }
+#title.leaving :is(i, .line, #who, #recent, #note, #demo, .credit) { animation: let-go 0.75s cubic-bezier(0.55, 0, 0.9, 0.45) forwards; }
 #title.leaving i:nth-child(2) { animation-delay: 0.07s; --spin: -24deg; }
 #title.leaving i:nth-child(3) { animation-delay: 0.02s; --spin: 31deg; }
 #title.leaving .word + .word i { animation-delay: 0.12s; --spin: 19deg; }
@@ -150,6 +196,11 @@ body:not([data-screen="fall"]) #thumb { opacity: 0; }
 
 @media (max-width: 640px) and (min-height: 481px) {
   :root { --graph: 56px; --dial: 112px; --chart: 66px; }
+  [data-screen="title"] #title, #title.leaving { --foot: 104px; }
+  #clear { gap: 12px; }
+  #clear canvas { width: 104px; height: 140px; }
+  #clear h2 { font-size: 19px; }
+  #clear-go { padding: 0 14px; font-size: 14px; }
   #who { height: 56px; padding: 5px 5px 5px 16px; margin-top: 30px; }
   :is(#mute, #stop) { width: 48px; height: 48px; }
   #stop { right: calc(var(--right) + 58px); }
@@ -187,20 +238,33 @@ body:not([data-screen="fall"]) #thumb { opacity: 0; }
   #board { margin-top: 8px; margin-right: calc(var(--right) + 206px); font-size: 15px; }
   #board button { font-size: 15px; }
   #star { height: 48px; }
-  [data-screen="title"] #title, #title.leaving { padding-bottom: 28px; }
+  /* No room to centre: the title stays near the top and the rest gets what is left. */
+  [data-screen="title"] #title, #title.leaving { --foot: 44px; grid-template-rows: 0 auto minmax(0, 1fr); padding-top: 14px; }
   h1 { font-size: min(13.6vw, 66px); }
   .line { font-size: 17px; }
   #who { height: 50px; margin-top: 12px; }
   #note { margin-top: 4px; }
+  #recent { margin-top: 10px; }
+  #clear { margin-top: 8px; gap: 12px; }
+  #clear canvas { width: 90px; height: 112px; }
+  #clear h2 { font-size: 18px; }
+  #clear p { margin-top: 4px; font-size: 13px; }
+  #clear-go { margin-top: 6px; }
+  #recent h2 { display: none; }
+  #recent ul { --list: 66px; --fade: 14px; }
+  #recent button { min-height: 44px; padding-block: 4px; }
+  #recent:not([hidden]) + #note { margin-top: 0; min-height: 18px; }
   .foot { bottom: 0; right: 20px; }
   #end h2, #paused h2 { margin-top: 14px; }
 }
 @media (prefers-reduced-motion: reduce) {
   h1 .drop, #who.busy #go svg, #thumb.ghost i, #close.on, #spares .full, .landed :is(h2, #stats li, #moves) { animation: none; }
-  #title.leaving :is(i, i.drop, .line, #who, #note, #demo, .credit) { animation: fade 0.3s forwards; }
+  #title.leaving :is(i, i.drop, .line, #who, #recent, #note, #demo, .credit) { animation: fade 0.3s forwards; }
   @keyframes fade { to { opacity: 0; } }
 }
 @media (max-height: 340px) {
+  #clear p { display: none; }
+  #clear canvas { height: 92px; }
   #again, #other, #share { min-height: 44px; }
   #board .top { display: none; }
   #moves { gap: 6px; }

@@ -8,6 +8,7 @@ import { drawCard } from "./card";
 import { descend, TOUCH } from "./landing";
 import { loadModels } from "./models";
 import { World } from "./world";
+import { clearSky } from "./clear";
 import { HOLD, LEAP } from "./intro";
 import { DEMOS, type Demo, type Year, buildYear, demoYear } from "./year";
 import { Recorder, replay, settle } from "./replay";
@@ -31,6 +32,65 @@ const sound = new Sound();
 if (import.meta.env.DEV) window.addEventListener("unhandledrejection", (e) => { document.querySelector(".line")!.textContent = String(e.reason?.stack ?? e.reason).slice(0, 700); });
 // ?still keeps the page "loading" until the scene has drawn, so a headless screenshot waits for it.
 if (import.meta.env.DEV && query.has("still")) document.body.append(Object.assign(new Image(), { src: "/__wait" + location.search, hidden: true }));
+// Years played before, with how the last fall went, kept in this browser so a tap jumps again. Your own comes first when signed in.
+const PLAYED = "gitfall-played";
+type Played = { login: string; at: number; landed?: boolean; close?: number; fell?: string };
+let mine = ""; // the signed-in GitHub login
+function played(): Played[] {
+  try {
+    const list: unknown = JSON.parse(localStorage.getItem(PLAYED) ?? "[]");
+    if (!Array.isArray(list)) return [];
+    return list.map((p) => (typeof p === "string" ? { login: p, at: 0 } : p)).filter((p): p is Played => typeof p?.login === "string" && typeof p.at === "number").slice(0, 8);
+  } catch { return []; }
+}
+function remember(login: string, result: Omit<Played, "login" | "at"> = {}) {
+  const same = (p: Played) => p.login.toLowerCase() === login.toLowerCase();
+  // Starting a jump keeps the last result until this one ends.
+  const { login: _, at: __, ...last } = played().find(same) ?? { login, at: 0 };
+  const list = [{ login, at: Date.now(), ...(Object.keys(result).length ? result : last) }, ...played().filter((p) => !same(p))].slice(0, 8);
+  try { localStorage.setItem(PLAYED, JSON.stringify(list)); } catch { /* private mode: the list just isn't kept */ }
+  listPlayed();
+}
+function ago(at: number) {
+  const days = Math.floor((new Date().setHours(0, 0, 0, 0) - new Date(at).setHours(0, 0, 0, 0)) / 864e5);
+  return days <= 0 ? "today" : days === 1 ? "yesterday" : days < 30 ? `${days} days ago` : "a while ago";
+}
+function told(p: Played | undefined) {
+  if (!p) return "Your year";
+  const how = p.landed ? (p.close ? `Landed with ${p.close} close call${p.close === 1 ? "" : "s"}` : "Landed")
+    : p.fell ? `Fell on ${new Date(p.fell).toLocaleDateString("en-GB", { day: "numeric", month: "long", timeZone: "UTC" })}` : "Jumped";
+  return p.at ? `${how}, ${ago(p.at)}` : how;
+}
+function listPlayed() {
+  const list = played(), own = mine && !list.some((p) => p.login.toLowerCase() === mine.toLowerCase()) ? [{ login: mine, at: -1 } as Played] : [];
+  const rows = [...own, ...list].sort((x, y) => Number(y.login.toLowerCase() === mine.toLowerCase()) - Number(x.login.toLowerCase() === mine.toLowerCase()));
+  const box = $("recent");
+  box.hidden = !rows.length || !$("clear").hidden; // the empty-year scene takes its place
+  const head = document.createElement("h2");
+  head.append("Jump again ", Object.assign(document.createElement("span"), { textContent: String(rows.length) }));
+  const items = document.createElement("ul");
+  items.append(...rows.map((p) => {
+    const item = document.createElement("li"), button = document.createElement("button");
+    button.type = "button";
+    if (p.landed !== undefined) button.dataset.end = p.landed ? "landed" : "fell";
+    const name = Object.assign(document.createElement("b"), { textContent: `@${p.login}` });
+    const line = Object.assign(document.createElement("span"), { textContent: told(p.at === -1 ? undefined : p) });
+    button.append(name, line);
+    button.insertAdjacentHTML("beforeend", '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 10h12M11 5l5 5-5 5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>');
+    button.addEventListener("click", () => { $<HTMLInputElement>("name").value = p.login; $<HTMLFormElement>("who").requestSubmit(); });
+    item.append(button);
+    return item;
+  }));
+  box.replaceChildren(head, items);
+  const edges = () => {
+    items.classList.toggle("more-up", items.scrollTop > 2);
+    items.classList.toggle("more-down", items.scrollTop + items.clientHeight < items.scrollHeight - 2);
+  };
+  items.addEventListener("scroll", edges, { passive: true });
+  requestAnimationFrame(edges);
+}
+addEventListener("resize", () => $("recent").querySelector("ul")?.dispatchEvent(new Event("scroll")));
+listPlayed();
 // The page works while the art downloads: a press on either button is kept and answered as soon as it can be.
 const early = new AbortController();
 let pressed: HTMLElement | undefined;
@@ -120,6 +180,7 @@ async function ask(event: Event) {
     ++asking; note("");
     board(buildYear(shared.calendar.counts, new Date(shared.calendar.end)), shared.calendar.login, shared.calendar.login);
     calendar = shared.calendar;
+    remember(shared.calendar.login);
     return;
   }
   const turn = ++asking;
@@ -132,8 +193,11 @@ async function ask(event: Event) {
     if (turn !== asking || screen !== "title") return;
     if (!answer.ok) { note(body.error ?? "Couldn't reach GitHub. Try again."); return input.focus(); }
     note("");
+    // No commits means nothing to dodge: say so instead of an empty fall.
+    if (!body.counts.some((n) => n > 0)) return showClear(body.login);
     board(buildYear(body.counts, new Date(body.end)), body.login, body.login);
     calendar = body.receipt ? body : undefined;
+    remember(body.login);
   } catch {
     if (turn === asking) note("Couldn't reach GitHub. Try again.");
   } finally {
@@ -222,6 +286,7 @@ function footer() {
   const out = $<HTMLButtonElement>("out");
   out.hidden = !signIn.login;
   out.querySelector("span")!.textContent = `@${signIn.login ?? ""}`;
+  mine = signIn.login ?? ""; listPlayed();
 }
 // The sign-in window reports back through storage, then closes.
 window.addEventListener("storage", (e) => {
@@ -282,6 +347,7 @@ function finish() {
     return tile;
   }));
   $("end").classList.toggle("landed", !by);
+  if (who) remember(who, by ? { landed: false, fell: by.date.toISOString(), close: diver.close } : { landed: true, close: diver.close });
   shown = { title: $("result").textContent!, stats: stats.filter(([n], i) => n || !i) };
   $("share").querySelector("span")!.textContent = "Share";
   show("end");
@@ -365,7 +431,25 @@ if (query.get("fall")) fetch(`/api/fall?id=${encodeURIComponent(query.get("fall"
   const whose = body.calendar.login.toLowerCase() === body.driver.toLowerCase() ? "their" : `@${body.calendar.login}'s`;
   $("note").textContent = `Fall with @${body.driver} through ${whose} year.`;
 }).catch(() => { $("note").textContent = "Couldn't open that fall."; });
-$("demo").addEventListener("click", () => { asking++; calendar = undefined; $("note").textContent = ""; board(demoYear(demoName), "Git Fall"); });
+// A year with no commits gets its own little scene in place of the list.
+let sky: ReturnType<typeof clearSky> | undefined;
+function showClear(login: string) {
+  const own = login.toLowerCase() === mine.toLowerCase();
+  $("clear-head").textContent = own ? "Clear skies over your year" : `Clear skies over @${login}`;
+  $("clear-why").textContent = own
+    ? "No public commits in the last year, so there's nothing to fall through. Private work counts if you turn on private contributions in your GitHub profile."
+    : `@${login} has no public commits in the last year, so there's nothing to fall through.`;
+  $("clear").hidden = false; $("recent").hidden = true; $("demo").hidden = true;
+  (sky ??= clearSky($("clear").querySelector("canvas")!)).show();
+}
+function hideClear() {
+  if ($("clear").hidden) return;
+  $("clear").hidden = true; $("demo").hidden = false; sky?.hide();
+  listPlayed();
+}
+$("name").addEventListener("input", hideClear);
+$("clear-go").addEventListener("click", () => { hideClear(); $("demo").click(); });
+$("demo").addEventListener("click", () => { hideClear(); asking++; calendar = undefined; $("note").textContent = ""; board(demoYear(demoName), "Git Fall"); });
 $("skip").addEventListener("click", () => { skipping = true; });
 $("other").addEventListener("click", () => { $("title").classList.remove("leaving"); $("title").inert = false; show("title"); $<HTMLInputElement>("name").select(); });
 $("again").addEventListener("click", start);

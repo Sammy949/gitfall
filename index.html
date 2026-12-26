@@ -17,6 +17,7 @@
     <canvas id="sky" aria-hidden="true"></canvas>
     <main>
       <section id="title">
+        <div class="hero">
         <h1 aria-label="Git Fall">
           <span class="word" aria-hidden="true"><i>G</i><i>i</i><i>t</i></span>
           <span class="word" aria-hidden="true"><i>F</i><i>a</i><i>l</i><i class="drop"><svg viewBox="0 0 100 92"><path fill="#6cba5e" d="M2 46C4 18 24 2 50 2s46 16 48 44c-5-6-13-6-19 0-5-6-14-6-19 0-5-6-15-6-20 0-5-6-14-6-19 0-6-6-14-6-19 0Z"/><path fill="#135a3e" d="M50 2c-9 8-10 26-10 44-5-6-14-6-19 0C22 24 33 6 50 2Zm0 0c9 8 10 26 10 44 5-6 14-6 19 0C78 24 67 6 50 2Z"/><path fill="none" stroke="currentColor" stroke-width="2.4" d="M2 46 34 91M21 46l13 45M40 46l-6 45M60 46 34 91M79 46 34 91M98 46 34 91"/></svg>l</i></span>
@@ -27,8 +28,20 @@
           <input id="name" name="user" aria-label="GitHub username" placeholder="GitHub username" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="60" />
           <button id="go" type="submit" disabled>Jump <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3v13M4.5 10.5 10 16l5.5-5.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
         </form>
+        </div>
+        <div class="below">
+        <nav id="recent" aria-label="Played before" hidden></nav>
+        <div id="clear" hidden>
+          <canvas aria-hidden="true"></canvas>
+          <div aria-live="polite">
+            <h2 id="clear-head"></h2>
+            <p id="clear-why"></p>
+            <button id="clear-go" type="button">Fall through a made-up year</button>
+          </div>
+        </div>
         <p id="note" role="status"></p>
         <button id="demo" type="button" disabled>Try a made-up year</button>
+        </div>
         <footer class="foot">
           <a class="credit" href="https://samuelyahaya.com" target="_blank" rel="noopener">Built by <span>Samuel Urah Yahaya</span></a>
           <button id="out" class="credit" type="button" hidden>Sign out <span></span></button>
