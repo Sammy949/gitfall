@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { calendar, parseCalendar } from "../server/calendar";
+import { calendar, noGraph, parseCalendar } from "../server/calendar";
 
 const page = (n: number, text: (i: number) => string) => Array.from({ length: n }, (_, i) => {
   const date = new Date(Date.UTC(2025, 11, 21) + i * 86_400_000).toISOString().slice(0, 10);
@@ -18,6 +18,12 @@ test("drops days that haven't happened", () => {
 test("a changed page is an error, not an empty year", () => {
   expect(() => parseCalendar("<html></html>")).toThrow();
   expect(() => parseCalendar(page(367, () => "Something else"), "2026-12-22")).toThrow();
+});
+test("an account with no graph is told apart from a changed page", () => {
+  // What GitHub sends for @ghost (2026-12-26).
+  expect(noGraph('<div class="js-yearly-contributions">\n  <div class="position-relative">\n  </div>\n</div>')).toBe(true);
+  expect(noGraph("<html></html>")).toBe(false);
+  expect(noGraph(page(367, () => "1 contribution on x."))).toBe(false);
 });
 test("bad names never reach GitHub", async () => {
   for (const user of ["", "a b", "../x", "-x", "x".repeat(40)]) expect((await calendar(new Request(`http://x/?user=${encodeURIComponent(user)}`))).status).toBe(400);

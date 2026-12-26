@@ -23,6 +23,9 @@ export function parseCalendar(html: string, today = new Date().toISOString().sli
   return { counts: sorted.map(([, n]) => n), end: sorted.at(-1)![0] };
 }
 
+/** GitHub's contributions wrapper with no days in it: the account has no graph. Anything else unexpected stays an error. */
+export const noGraph = (html: string) => html.includes("js-yearly-contributions") && !html.includes("data-date");
+
 const reply = (status: number, body: unknown, cache = "no-store") =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", "cache-control": cache } });
 
@@ -34,10 +37,13 @@ export async function calendar(request: Request): Promise<Response> {
       headers: { "x-requested-with": "XMLHttpRequest", "accept-language": "en", "user-agent": "gitfall" },
       signal: AbortSignal.timeout(25_000),
     });
-    if (page.status === 404) return reply(404, { error: `There's no ${login} on GitHub.` });
+    if (page.status === 404) return reply(404, { error: `No GitHub user is called ${login}.` }); // organizations land here too
     if (page.status === 429) return reply(429, { error: "GitHub is busy. Try again in a minute." });
     if (!page.ok) throw new Error(`GitHub ${page.status}`);
-    const year = { login, ...parseCalendar(await page.text()) };
+    const html = await page.text();
+    // Some accounts (like @ghost, which stands in for deleted users) get the wrapper with no graph inside.
+    if (noGraph(html)) return reply(404, { error: `@${login} doesn't have a contribution graph on GitHub.` });
+    const year = { login, ...parseCalendar(html) };
     // The receipt lets a run on this year be posted later without asking GitHub again.
     const receipt = signing() ? await sign(calendarText(year)) : undefined;
     return reply(200, { ...year, receipt } satisfies Calendar, "public, s-maxage=3600");
